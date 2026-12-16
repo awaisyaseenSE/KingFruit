@@ -1,6 +1,6 @@
 # King Fruit: Crown Rush — Game Design
 
-> Status: **living document.** Phase 1 sections describe what is built. Sections marked
+> Status: **living document.** Phase 1 and 2 sections describe what is built. Sections marked
 > *(proposal)* are design intent for later phases and need owner approval before implementation.
 
 ## 1. Pitch
@@ -27,6 +27,27 @@ holding the **Golden Crown** on the Royal Platform when time runs out. The final
 | Objective marker | The Royal Platform with an empty velvet cushion and a floating golden halo marking where the crown will appear. |
 
 Not in Phase 1 (by request): AI opponents, evolution, power-ups, crown gameplay, ads, shop.
+
+## 2b. Phase 2 scope (built): presentation and flow
+
+```
+loading ──► main menu ──Play──► (camera flight) ──► playing ◄──Resume── paused
+              ▲   │                                   │  Esc / P / pause button / tab hidden ▲
+              │   ├─ Settings                         └──────────────────────────────────────┘
+              │   ├─ Wardrobe   (coming soon)                 paused ─Restart─► (veil) ► playing
+              │   └─ Trophies   (coming soon)                 paused ─Settings─► back to pause
+              └────────────────────── (veil) ◄── Main Menu ── paused
+```
+
+| Screen | Behaviour |
+| --- | --- |
+| Loading | Real progress from the world build steps (fonts → environment → each world stage → cherry → shader compile). Rotating tips are true for the current build. |
+| Main menu | The live 3D garden; the cherry stands at the foot of the red carpet facing the camera, keeps eye contact, blinks, waves every 7–12 s, hops now and then, and smiles wider while Play is hovered. Gameplay input is disabled. |
+| Play | The cherry hops, turns toward the Royal Platform and the camera flies into the follow view (1.65 s). Each session starts at `WORLD.start` (south edge of the plaza). |
+| HUD | Current fruit (Cherry) and a pause button. No scores, timers or XP until those systems exist. |
+| Pause | Freezes the simulation and stops rendering (the last frame stays on screen). Resume, Restart (back to the start spot, same objects), Settings, Main Menu. The game also pauses automatically when the tab is hidden or the window loses focus. |
+| Settings | Graphics (Auto/Low/Medium/High; a different tier applies after a reload because it sets the world's density), look sensitivity, camera distance, invert vertical look, reduce motion, music volume (no music yet), sound effects volume (procedural UI sounds). Saved in LocalStorage. |
+| Coins | Balance display, 0 until coins can be earned in a later phase. |
 
 ## 3. Core loop *(proposal)*
 

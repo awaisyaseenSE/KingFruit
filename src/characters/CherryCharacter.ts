@@ -86,6 +86,15 @@ export class CherryCharacter {
   private hopT = -1;
   private wasGrounded = true;
   private excitement = 0;
+  /** Wave gesture progress 0..1 (-1 = idle). */
+  private waveT = -1;
+  private waveBlend = 0;
+  /** 0..1: how strongly the cherry looks at the viewer (main menu). */
+  private viewerFocus = 0;
+  private viewerFocusTarget = 0;
+  /** Sustained happiness while the player hovers the Play button. */
+  private eager = 0;
+  private eagerTarget = 0;
 
   constructor() {
     this.root.name = 'Cherry';
@@ -325,6 +334,46 @@ export class CherryCharacter {
   /** Visual radius used by the controller for collisions. */
   static readonly collisionRadius = 0.45;
 
+  /** Friendly wave with the right hand (main menu). Ignored if a wave is already playing. */
+  wave(): void {
+    if (this.waveT < 0) this.waveT = 0;
+  }
+
+  /** A quick happy hop in place (the controller handles real jumps). */
+  bounce(): void {
+    if (this.hopT < 0) {
+      this.hopT = 0;
+      this.squash.velocity -= 2.2;
+    }
+  }
+
+  /** Main menu: keep eye contact with the camera instead of wandering around. */
+  setViewerFocus(on: boolean): void {
+    this.viewerFocusTarget = on ? 1 : 0;
+  }
+
+  /** Big smile and brighter eyes, e.g. while the Play button is hovered. */
+  setEager(on: boolean): void {
+    this.eagerTarget = on ? 1 : 0;
+  }
+
+  /** Clear transient animation state (used when a session restarts). */
+  resetPose(): void {
+    this.squash.value = 1;
+    this.squash.velocity = 0;
+    this.stemX.value = this.stemX.velocity = 0;
+    this.stemZ.value = this.stemZ.velocity = 0;
+    this.walkPhase = this.moveBlend = this.airBlend = 0;
+    this.lean = this.bank = 0;
+    this.hopT = -1;
+    this.hopTimer = 6;
+    this.idleTime = 0;
+    this.waveT = -1;
+    this.waveBlend = 0;
+    this.excitement = 0;
+    this.wasGrounded = true;
+  }
+
   update(dt: number, a: CherryAnimInput): void {
     this.time += dt;
     const t = this.time;
@@ -410,6 +459,23 @@ export class CherryCharacter {
     this.armL.rotation.set(armSwing, 0, -(0.42 + idleSway + armsUp));
     this.armR.rotation.set(-armSwing, 0, 0.42 + idleSway + armsUp);
 
+    /* ---- Wave gesture (right hand up, wrist wiggle) ---- */
+    let waveEnv = 0;
+    if (this.waveT >= 0) {
+      this.waveT += dt / 2.1;
+      waveEnv = smoothstep(0, 0.14, this.waveT) * (1 - smoothstep(0.82, 1, this.waveT));
+      if (this.waveT >= 1) this.waveT = -1;
+    }
+    this.waveBlend = damp(this.waveBlend, waveEnv, 14, dt);
+    if (this.waveBlend > 0.001) {
+      const w = this.waveBlend;
+      const wiggle = Math.sin(t * 11) * 0.38;
+      this.armR.rotation.z = lerp(this.armR.rotation.z, 2.55 + wiggle, w);
+      this.armR.rotation.x = lerp(this.armR.rotation.x, -0.35, w);
+      this.armL.rotation.z = lerp(this.armL.rotation.z, -0.3, w * 0.6);
+      this.hips.rotation.z += -0.07 * w + Math.sin(t * 5.5) * 0.015 * w;
+    }
+
     /* ---- Stem secondary motion ---- */
     stepSpring(this.stemX, clamp(-a.localAccel.y * 0.02, -0.4, 0.4) - move * 0.12, 90, 6, dt);
     stepSpring(this.stemZ, clamp(a.localAccel.x * 0.02, -0.4, 0.4) + Math.sin(ph) * 0.05 * move, 90, 6, dt);
@@ -438,6 +504,8 @@ export class CherryCharacter {
       }
     }
 
+    this.viewerFocus = damp(this.viewerFocus, this.viewerFocusTarget, 3, dt);
+    this.eager = damp(this.eager, this.eagerTarget, 5, dt);
     this.gazeTimer -= dt;
     if (move > 0.2) {
       this.gazeTarget.set(-a.turnRate * 0.06, -0.05);
@@ -446,14 +514,21 @@ export class CherryCharacter {
       if (Math.random() < 0.35) this.gazeTarget.set(0, 0.02);
       this.gazeTimer = 1.2 + Math.random() * 2.2;
     }
-    this.gaze.x = damp(this.gaze.x, clamp(this.gazeTarget.x, -0.32, 0.32), 12, dt);
-    this.gaze.y = damp(this.gaze.y, clamp(this.gazeTarget.y, -0.2, 0.2), 12, dt);
+    // In the menu the gaze mostly holds eye contact, with small glances away.
+    const vf = this.viewerFocus;
+    const gx = lerp(this.gazeTarget.x, this.gazeTarget.x * 0.25, vf);
+    const gy = lerp(this.gazeTarget.y, 0.02 + this.gazeTarget.y * 0.2, vf);
+    this.gaze.x = damp(this.gaze.x, clamp(gx, -0.32, 0.32), 12, dt);
+    this.gaze.y = damp(this.gaze.y, clamp(gy, -0.2, 0.2), 12, dt);
 
-    // Happy squint while running or after landing; wide eyes when airborne.
-    const happy = clamp(move * 0.6 + this.excitement * 0.8, 0, 1);
+    // Happy squint while running or after landing; wide eyes when airborne. Waving and
+    // eagerness only brighten the smile: up close (menu) a squint reads as sleepy.
+    const squint = clamp(move * 0.6 + this.excitement * 0.8, 0, 1);
+    const happy = clamp(squint + this.waveBlend * 0.7 + this.eager * 0.9, 0, 1);
+    const wide = clamp(this.eager * 0.6 + this.waveBlend * 0.3, 0, 1);
     const surprised = this.airBlend;
-    const upperOpen = lerp(0.3, 0.55, happy) - surprised * 0.12;
-    const lowerOpen = lerp(2.85, 2.45, happy) + surprised * 0.1;
+    const upperOpen = lerp(0.3, 0.55, squint) - surprised * 0.12 - wide * 0.06;
+    const lowerOpen = lerp(2.85, 2.45, squint) + surprised * 0.1;
     const closed = 1.75;
     const upper = lerp(upperOpen, closed, blink);
     const lower = lerp(lowerOpen, closed + 0.02, blink);

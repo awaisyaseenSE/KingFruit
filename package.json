@@ -1,8 +1,8 @@
 {
   "name": "king-fruit-crown-rush",
   "private": true,
-  "version": "0.1.0",
-  "description": "King Fruit: Crown Rush - premium stylized 3D browser game (Phase 1: foundation + Fruit Paradise)",
+  "version": "0.2.0",
+  "description": "King Fruit: Crown Rush - premium stylized 3D browser game (Phase 2: premium UI/UX)",
   "type": "module",
   "scripts": {
     "dev": "vite",
@@ -12,7 +12,9 @@
     "shots": "node scripts/screenshot.mjs",
     "test:physics": "node scripts/physics-check.mjs",
     "test:touch": "node scripts/touch-check.mjs",
-    "test": "node scripts/physics-check.mjs && node scripts/touch-check.mjs"
+    "test": "node scripts/physics-check.mjs && node scripts/touch-check.mjs && node scripts/ui-check.mjs",
+    "shots:ui": "node scripts/ui-shots.mjs",
+    "test:ui": "node scripts/ui-check.mjs"
   },
   "license": "UNLICENSED",
   "dependencies": {

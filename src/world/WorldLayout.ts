@@ -24,6 +24,11 @@ export const WORLD = {
   pedestalRadius: 1.05,
   waterLevel: -0.42,
   spawn: new THREE.Vector3(0.5, 0, 30),
+  /**
+   * Where the cherry stands in the main menu and where each session starts: the south end of
+   * the plaza, at the foot of the red carpet, facing the Royal Platform.
+   */
+  start: new THREE.Vector3(0.4, 0, 12.4),
 } as const;
 
 export const BRIDGE = {

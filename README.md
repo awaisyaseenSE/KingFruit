@@ -4,9 +4,10 @@ An original, premium-looking stylised 3D browser game about adorable fruit chara
 a golden crown. It is built with **Three.js + TypeScript + Vite** and targets desktop and mobile web
 (planned for publication on CrazyGames).
 
-> **Current state: Phase 1, foundation and Fruit Paradise.** A fully playable cherry hero explores a
-> hand-composed garden. AI opponents, evolution, power-ups and the crown objective come in later
-> phases (see [ROADMAP.md](ROADMAP.md)).
+> **Current state: Phase 2, premium UI/UX.** The game opens with an illustrated loading screen and a
+> main menu staged in the live 3D garden, then plays as in Phase 1: a fully playable cherry
+> exploring Fruit Paradise, with a HUD, pause menu and saved settings. AI opponents, evolution,
+> power-ups and the crown objective come in later phases (see [ROADMAP.md](ROADMAP.md)).
 
 ## Quick start
 
@@ -27,6 +28,7 @@ Requires Node 18+ (developed on Node 26).
 | Hop | `Space` | **Hop** button |
 | Orbit camera | Drag with the mouse, or `Q` / `E` | Drag on the right half |
 | Zoom | Mouse wheel | Pinch (right half) |
+| Pause / back | `Esc` or `P`, or the pause button | Pause button (top right) |
 
 ### URL options
 
@@ -34,6 +36,8 @@ Requires Node 18+ (developed on Node 26).
 | --- | --- |
 | `?quality=low\|medium\|high` | Force a quality tier (default: auto-detected) |
 | `?debug` | FPS / draw-call / triangle overlay and the `window.__kf` test hook |
+| `?debug&uikit` | Opens a preview of every UI component, including ones prepared for later phases |
+| `?debug&holdloading` | Keeps the loading screen up until `window.__kfRelease()` is called (for screenshots) |
 | `?tm=agx\|neutral` | Compare tone-mapping operators (default ACES) |
 
 ## Project layout
@@ -48,8 +52,10 @@ src/
   input/                  Keyboard, mouse/touch orbit, virtual joystick
   physics/                2D collision world (circles, pond, boundary)
   materials/              Procedural canvas textures and shader patches (wind, rim light, occlusion fade)
-  ui/                     HUD (loading, logo, area title, hints)
-  styles/                 CSS
+  audio/                  Audio buses + procedural UI sounds (Web Audio, no files)
+  ui/                     Loading screen, main menu, HUD, pause, settings, modals, components
+  ui/art/                 Original SVG logo, cherry mascot and icon set
+  styles/                 Design tokens, UI kit and screen CSS
   utils/                  Math, noise, seeded RNG, geometry helpers
 scripts/
   screenshot.mjs          Visual test harness (Chrome via playwright-core)
@@ -63,10 +69,13 @@ images/                   Art reference images (inspiration only, never shipped)
 With the dev server running (`npm run dev`):
 
 ```bash
-npm run shots         # screenshots of scripted scenes (desktop + phone) -> screenshots/
+npm run shots         # gameplay scenes (desktop + phone) -> screenshots/
+npm run shots:ui      # every UI screen on 6 device sizes -> screenshots/phase-2/
 npm run test:physics  # 11 gameplay assertions (movement, collision, bridge, platform, jump)
 npm run test:touch    # virtual joystick, Hop button and camera drag via real touch events
-npm test              # both test suites
+npm run test:ui       # 40 UI checks: every button, pause gating, settings persistence, leaks
+npm test              # all three suites
+node scripts/perf-check.mjs [url] [--mobile]   # render cost (draw calls, triangles, frame times)
 ```
 
 Both scripts drive the locally installed **Google Chrome** through `playwright-core` (no browser

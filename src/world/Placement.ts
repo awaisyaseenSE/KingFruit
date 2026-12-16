@@ -258,7 +258,23 @@ export function createWorldPlan(): WorldPlan {
     });
   }
 
-  return { trees, bushes, rocks, flowerPatches };
+  // Keep the opening shots clear: the main-menu close-up and the first gameplay camera both
+  // look along the corridor south of the start spot. Filtering afterwards (instead of rejecting
+  // during the scatter) removes only the props in that corridor and leaves every other
+  // placement exactly where it was.
+  const inStartView = (x: number, z: number, r: number) => {
+    const sx = WORLD.start.x;
+    const z0 = WORLD.start.z + 1.5;
+    const z1 = WORLD.start.z + 11;
+    const dz = Math.max(z0 - z, 0, z - z1);
+    return Math.hypot(Math.abs(x - sx) * 0.75, dz) < r + 2.6;
+  };
+  return {
+    trees,
+    bushes: bushes.filter((b) => !inStartView(b.x, b.z, b.radius)),
+    rocks: rocks.filter((r) => !inStartView(r.x, r.z, Math.max(r.sx, r.sz) * 0.8)),
+    flowerPatches,
+  };
 }
 
 /** Rough footprint used to keep grass/flowers out of trunks, rocks and bushes. */

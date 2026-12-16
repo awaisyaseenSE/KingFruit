@@ -21,11 +21,28 @@ export class Input {
   /** True once the player has used any movement control (used to fade hints). */
   hasMoved = false;
   readonly touch: boolean;
+  /**
+   * Gameplay input is only read while playing. When disabled (menus, pause, transitions)
+   * movement, hop and camera input are ignored and nothing accumulates.
+   */
+  private enabled = false;
+  /** Camera orbit sensitivity multiplier (Settings). */
+  sensitivity = 1;
+  /** Invert vertical camera drag (Settings). */
+  invertY = false;
+  /** Called when the player presses Escape or P (pause / back). */
+  onPauseKey: (() => void) | null = null;
 
   constructor(canvas: HTMLCanvasElement, uiRoot: HTMLElement) {
     this.touch = isTouchDevice();
 
     window.addEventListener('keydown', (e) => {
+      if ((e.code === 'Escape' || e.code === 'KeyP') && !e.repeat) {
+        this.onPauseKey?.();
+        if (e.code === 'Escape') e.preventDefault();
+        return;
+      }
+      if (!this.enabled) return;
       if (e.repeat) {
         if (e.code === 'Space') e.preventDefault();
         return;
@@ -42,6 +59,7 @@ export class Input {
 
     // Camera orbit by dragging the view (mouse anywhere, touch on the right half).
     canvas.addEventListener('pointerdown', (e) => {
+      if (!this.enabled) return;
       if (e.pointerType !== 'mouse') {
         this.pinch.set(e.pointerId, { x: e.clientX, y: e.clientY });
         if (this.pinch.size === 2) this.pinchDist = this.currentPinch();
@@ -67,8 +85,8 @@ export class Input {
       const dy = e.clientY - this.lastY;
       this.lastX = e.clientX;
       this.lastY = e.clientY;
-      this.orbitDelta -= dx * 0.006;
-      this.pitchDelta += dy * 0.003;
+      this.orbitDelta -= dx * 0.006 * this.sensitivity;
+      this.pitchDelta += dy * 0.003 * this.sensitivity * (this.invertY ? -1 : 1);
     });
     const end = (e: PointerEvent) => {
       this.pinch.delete(e.pointerId);
@@ -80,7 +98,7 @@ export class Input {
       'wheel',
       (e) => {
         e.preventDefault();
-        this.zoomDelta += Math.sign(e.deltaY) * 0.9;
+        if (this.enabled) this.zoomDelta += Math.sign(e.deltaY) * 0.9;
       },
       { passive: false },
     );
@@ -99,6 +117,7 @@ export class Input {
       jump.innerHTML = '<span class="hop-button__icon"></span><span class="hop-button__label">Hop</span>';
       jump.addEventListener('pointerdown', (e) => {
         e.preventDefault();
+        if (!this.enabled) return;
         this.jumpQueued = true;
         jump.classList.add('is-pressed');
       });
@@ -110,6 +129,29 @@ export class Input {
     }
   }
 
+  /** Enable or disable gameplay input. Disabling also clears any held state. */
+  setEnabled(enabled: boolean): void {
+    if (this.enabled === enabled) return;
+    this.enabled = enabled;
+    this.reset();
+  }
+
+  get isEnabled(): boolean {
+    return this.enabled;
+  }
+
+  /** Forget held keys, queued hops, camera deltas, drags and the joystick. */
+  reset(): void {
+    this.keys.clear();
+    this.jumpQueued = false;
+    this.orbitDelta = 0;
+    this.pitchDelta = 0;
+    this.zoomDelta = 0;
+    this.dragId = null;
+    this.pinch.clear();
+    this.joystick?.release();
+  }
+
   private currentPinch(): number {
     const pts = [...this.pinch.values()];
     return Math.hypot(pts[0].x - pts[1].x, pts[0].y - pts[1].y);
@@ -117,6 +159,7 @@ export class Input {
 
   /** Screen-relative move vector: x = right, y = forward. Magnitude 0..1. */
   getMove(): { x: number; y: number } {
+    if (!this.enabled) return { x: 0, y: 0 };
     let x = 0;
     let y = 0;
     const k = this.keys;
@@ -147,8 +190,8 @@ export class Input {
   /** Camera input since last frame: yaw (rad), pitch (rad), zoom (metres). */
   consumeCamera(dt: number): { yaw: number; pitch: number; zoom: number } {
     let yaw = this.orbitDelta;
-    if (this.keys.has('KeyQ')) yaw += 1.8 * dt;
-    if (this.keys.has('KeyE')) yaw -= 1.8 * dt;
+    if (this.keys.has('KeyQ')) yaw += 1.8 * dt * this.sensitivity;
+    if (this.keys.has('KeyE')) yaw -= 1.8 * dt * this.sensitivity;
     const out = { yaw, pitch: this.pitchDelta, zoom: this.zoomDelta };
     this.orbitDelta = 0;
     this.pitchDelta = 0;

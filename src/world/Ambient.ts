@@ -230,6 +230,21 @@ export function createAmbient(
         tmp.z += (az / (ad || 1)) * push;
         tmp.y += push * 0.5;
       }
+      // ...and out of the camera's face (the menu camera sits low and close to the cherry).
+      const cam = globalUniforms.uCameraPos.value;
+      const cx = b.root.position.x - cam.x;
+      const cy = b.root.position.y - cam.y;
+      const cz = b.root.position.z - cam.z;
+      const cd = Math.hypot(cx, cy, cz);
+      if (cd < 3.6) {
+        // Strong enough to beat the pull toward the flower target, and pick a new target so
+        // it doesn't hover at the edge of the zone.
+        const push = (3.6 - cd) * 9;
+        if (cd < 2.6) b.retarget = Math.min(b.retarget, 0.05);
+        tmp.x += (cx / (cd || 1)) * push;
+        tmp.y += (cy / (cd || 1)) * push;
+        tmp.z += (cz / (cd || 1)) * push;
+      }
       tmp.y += Math.sin(time * 4 + b.phase) * 0.6;
       tmp.x += Math.sin(time * 1.3 + b.phase) * 0.5;
       b.vel.lerp(tmp, 1 - Math.exp(-2.5 * dt));

@@ -1,7 +1,8 @@
 # King Fruit: Crown Rush — Art Direction
 
 This document is the visual rulebook for the game. It was written after reviewing every image in
-`images/` (31 references across three folders) and the three `README.txt` notes. The references are
+`images/`: 31 references across three folders for Phase 1 (§2) and 27 UI/UX references in
+`images/Phase2-images/` for Phase 2 (§8), plus their `README.txt` notes. The references are
 **inspiration only**: no reference image, character or layout is copied or shipped. Everything in
 the game is modelled and painted procedurally in code.
 
@@ -144,12 +145,93 @@ grey or desaturated palettes, and sharp low-poly facets.
 
 ---
 
-## 7. UI direction
+## 7. UI direction (summary)
 
-- Font: **Fredoka** (rounded, friendly, SIL OFL), weights 400/600/700.
-- Surfaces: cream cards `rgba(255,248,236,0.8)` with soft blur and warm drop shadows; no glossy
-  "AI dashboard" chrome.
-- Accents: cherry red for primary emphasis, royal gold for crown/premium, leaf green for status.
-- Touch: floating joystick (left half), large golden **Hop** button (right). Hints sit above the
-  controls on touch devices and fade once the player moves.
-- Keep the HUD minimal. The world is the star.
+The full UI/UX direction, derived from the Phase 2 references, is in **§8**. In short: chunky,
+layered "candy" components in royal gold, forest green, lime, cream and cherry red over the live
+3D world; Fredoka throughout; no glassmorphism or `backdrop-filter`; the HUD stays minimal.
+
+---
+
+## 8. Phase 2: UI/UX direction
+
+Written after reviewing all 27 images in `images/Phase2-images/` (14 button/UI kits, 10 main
+menus, 3 loading screens) and its `README.txt`. The note (in Urdu) says the main menu must use the
+existing 3D cherry and Fruit Paradise environment; the environment must not be rebuilt. As in
+Phase 1, the references are inspiration only: no element, icon or layout is copied, and none of
+the images are shipped.
+
+### 8.1 What the references taught us
+
+| Observation | Rule we adopted |
+| --- | --- |
+| Buttons are **thick, layered and tactile**: an outline rim, a gradient face, a glossy highlight across the top half, and a solid darker "lip" underneath that sells depth (Cartoon game UI set, gold/green buttons, Magic Farm). | `.kf-btn`: 0.13em outline rim, three-stop gradient face, gloss pseudo-element, a 0.24em solid lip plus a soft drop shadow. On press the button moves down and the lip shrinks. |
+| Primary actions are **big, warm and centred**, usually gold/orange or green pills with white outlined text (Tile Fruits, Simply Crush, Fishdom, Bloom Me). | One dominant golden **PLAY** pill with a play glyph, a gentle breathing scale and a periodic shine sweep. |
+| Logos are **chunky rounded letters** with a dark outline, an extruded lower edge, a highlight band, a halo that separates them from the scene, plus fruit and leaf ornaments (Merge Gardens, Tile Fruits, Juicy Gems, Bloom Me). | Layered SVG logo: cream halo → brown extrusion → outline → deep-gold bevel → gold gradient face → gloss band; a jewelled crown tucked behind the title; "CROWN RUSH" on a curved cherry ribbon with leaf-tipped tails; a cherry pair and sparkles. |
+| Panels are **framed cards**: warm frame (wood or gold), light cream/parchment interior, a ribbon or plaque title overlapping the top edge, a round red close button on the corner (Settings popups, Bird's Revenge, Magic Farm, Flat forest GUI). | `Modal`: gold rim with a brown outline and rivets, cream interior, forest-green (or cherry) stitched ribbon with folded tails, red round close button. |
+| Settings use **pill toggles, chunky sliders with round knobs and segmented choices** rather than web form controls (Muhammad Naeem settings, Colorful Casual GUI options). | Custom segmented control (lime selected state), pill switch with a cream knob, range slider with a lime fill and a gold knob. |
+| Currency is a **coin icon overlapping the left end of a dark pill** with a bold number (wooden kit, Interface Elements). | `CoinCounter`: embossed-crown gold coin overlapping a forest-green pill. |
+| Secondary entries are **round medallions** with a coloured illustration inside, often with a small badge (Bloom Me, Fantasy UI, Bird's Revenge trophies). | Round forest-green discs with a gold rim, a multi-colour illustration (royal hat for Wardrobe, trophy for Trophies) and a tilted red **SOON** badge. |
+| Main menus put the **character in the scene** and the logo in open sky, with the Play button low and central (Merge Gardens, Fishdom, Coco Loco, Juicy Match). | The menu *is* the live 3D garden: the cherry stands at the foot of the red carpet with the Royal Platform and golden halo behind it, logo top-left (landscape) or top-centre (portrait). |
+| Loading screens show the **logo, a mascot, a framed progress bar with stripes and a percentage**, over an illustrated garden (Merge Gardens, Fruit Archery, FruitGame). | Illustrated sky/hills/flowers/leaf-and-cherry corners, the logo, a hopping 2D cherry mascot drawn to match the 3D hero, a gold-framed striped progress bar, a status line and rotating tips. |
+| Dark "fantasy" kits (Fantasy UI Concept, Mike / Creative Mints) feel too heavy for our sunny garden. | Not used: all surfaces stay warm and light, and dark green is used only as an accent (plates, ribbons, the coin pill). |
+
+### 8.2 Design tokens (`src/styles/tokens.css`)
+
+| Token | Hex | Use |
+| --- | --- | --- |
+| Royal gold | `#FFC83D` (hi `#FFE58C`, lo `#F29F1A`, lip `#B8670C`, ink `#7A3F06`) | Primary buttons, frames, coin, Hop button, joystick knob |
+| Deep forest green | `#164A35` (hi `#2B7A56`, lo `#0F3A28`, ink `#0B2A1D`) | Text, ribbons, plates, coin pill, medallions |
+| Fresh lime green | `#8DD94A` (hi `#C4F37F`, lo `#5AAE2C`, ink `#285F14`) | Confirm buttons, selected states, progress fills, switches |
+| Warm cream | `#FFF4D6` (hi `#FFFCF2`, lo `#F1DBA6`, well `#EAD19A`) | Panel interiors, secondary buttons, hint chips |
+| Cherry red | `#E83B50` (hi `#FF8A99`, lo `#C42339`, ink `#6E0D1D`) | Close buttons, SOON badges, the logo ribbon, highlights in tips |
+| Brown outline | `#6B3306` | Outlines on gold elements and the logo |
+
+- **Type:** Fredoka 400/500/600/700 (bundled, OFL). Display text uses 700 with an 8-way outline in
+  the element's ink colour plus a downward offset "depth" shadow.
+- **Spacing:** 4 / 8 / 12 / 16 / 24 / 32 px. Corner radii are generous (pills, 34 px panels).
+- **Edges:** all screens use the `--edge-*` variables, which include the device safe areas.
+
+### 8.3 Components
+
+| Component | File | Notes |
+| --- | --- | --- |
+| Candy button (gold, green, cream, red, forest; xl/lg/md/sm; round) | `ui/dom.ts`, `styles/ui-kit.css` | Sizes scale with `font-size` (all depths in `em`). Hover lifts, press sinks. |
+| Modal panel with ribbon title and close button | `ui/Modal.ts` | Built once; `open()`/`close()` toggle classes; Esc and the scrim dismiss it. |
+| Segmented control, pill switch, slider | `ui/SettingsPanel.ts` | Real `<button role=radio/switch>` and `<input type=range>` for accessibility. |
+| Coin counter, current-fruit badge | `ui/components.ts` | In use. |
+| XP bar, match timer, leaderboard, ability button | `ui/components.ts` | **Prepared for later phases**, styled, not shown in gameplay. Preview with `?debug&uikit`. |
+| Logo, cherry mascot, icon set | `ui/art/*.ts` | Original hand-written SVG; every instance gets unique gradient ids. |
+
+### 8.4 Layout rules
+
+- **Landscape** (aspect > 1.05): menu column on the left (logo → Play → feature discs), centred
+  vertically; the 3D cherry is pushed right with a projection view offset; coins and settings sit
+  top-right. A soft forest-green gradient on the left edge keeps the UI readable.
+- **Portrait:** logo at the top, cherry in the middle, Play and feature discs at the bottom.
+- **Short landscape phones** (height ≤ 520 px): every size steps down, and Settings uses two
+  columns with stacked segmented controls.
+- **HUD:** current fruit (top-left), pause (top-right), nothing in the centre. Touch hints sit at
+  the top in portrait and at the bottom centre (between joystick and Hop) in landscape.
+- Panels never exceed the visible viewport (`100dvh` minus safe areas); their bodies scroll.
+- Touch targets are at least 44 px; menu discs are 56–92 px; Play is about 100 px tall on phones.
+
+### 8.5 Motion
+
+- Entrances: the logo drops in with an overshoot, Play and the discs pop in staggered, the top bar
+  slides in. Exits: the logo flies up, the actions drop, everything fades (about 0.45 s).
+- Idle: the logo floats, sparkle motes twinkle around it, Play breathes and gets a shine sweep
+  every few seconds. In 3D the cherry keeps eye contact, blinks, waves every 7–12 s, hops
+  occasionally, and smiles wider while Play is hovered.
+- Play → gameplay: the cherry hops, turns to face the throne, and the camera flies from the hero
+  shot into the follow camera (1.65 s, ease-in-out). Restart and Main Menu use a short cream
+  "veil" with a crown so the teleport is never seen.
+- Only `transform` and `opacity` are animated in the menu (composited). Nothing animates inside
+  the filtered logo SVG, which would force a repaint every frame. Reduce Motion (setting or OS
+  preference) stops the decorative loops and calms the menu camera.
+
+### 8.6 Don'ts (UI)
+
+No emoji icons, no stock web form controls, no glassmorphism or `backdrop-filter`, no heavy bloom
+behind the UI, no grey/flat buttons, no fake numbers (scores, timers, XP) before those systems exist,
+and no "coming soon" feature that pretends to work.

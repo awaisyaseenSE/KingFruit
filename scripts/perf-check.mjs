@@ -1,0 +1,97 @@
+#!/usr/bin/env node
+/**
+ * Render-cost measurement: draw calls, triangles and frame times at fixed camera spots, plus the
+ * main menu (when present) and the paused state. Works against Phase 1 builds too (they start
+ * straight in gameplay), so the two can be compared.
+ *
+ *   node scripts/perf-check.mjs [url] [--quality medium] [--mobile]
+ *
+ * Note: frame times measure this machine's GPU only; they say nothing about phones.
+ */
+import { chromium } from 'playwright-core';
+
+const argv = process.argv.slice(2);
+const BASE = argv.find((a) => a.startsWith('http')) ?? 'http://localhost:5173/';
+const QUALITY = argv.includes('--quality') ? argv[argv.indexOf('--quality') + 1] : 'medium';
+const MOBILE = argv.includes('--mobile');
+const browser = await chromium.launch({ channel: 'chrome', headless: true, args: ['--use-angle=metal', '--enable-gpu'] });
+const context = await browser.newContext(
+  MOBILE
+    ? { viewport: { width: 390, height: 844 }, deviceScaleFactor: 2, isMobile: true, hasTouch: true }
+    : { viewport: { width: 1280, height: 720 }, deviceScaleFactor: 1 },
+);
+const page = await context.newPage();
+const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+await page.goto(`${BASE}?debug&quality=${QUALITY}`);
+await page.waitForFunction(() => window.__kf?.game, null, { timeout: 90000 });
+await page.waitForFunction(() => /is-(menu|playing)/.test(document.getElementById('ui-root').className), null, { timeout: 90000 });
+
+/** Sample frame times with rAF and read the renderer counters for the last frame. */
+const sample = (ms = 3000) =>
+  page.evaluate(async (ms) => {
+    const g = window.__kf.game;
+    const r = (g.gfx ?? g.renderer)?.renderer ?? g.gfx.renderer;
+    const times = [];
+    let last = performance.now();
+    const end = last + ms;
+    await new Promise((resolve) => {
+      const f = (t) => {
+        times.push(t - last);
+        last = t;
+        if (t < end) requestAnimationFrame(f);
+        else resolve();
+      };
+      requestAnimationFrame(f);
+    });
+    times.shift();
+    times.sort((a, b) => a - b);
+    const avg = times.reduce((a, b) => a + b, 0) / times.length;
+    return {
+      calls: r.info.render.calls,
+      ktris: Math.round(r.info.render.triangles / 1000),
+      avgMs: +avg.toFixed(2),
+      p95Ms: +times[Math.floor(times.length * 0.95)].toFixed(2),
+      frames: times.length,
+    };
+  }, ms);
+
+const results = {};
+const isMenu = await page.evaluate(() => document.getElementById('ui-root').classList.contains('is-menu'));
+if (isMenu) {
+  await sleep(1500);
+  results.menu = await sample();
+  await page.evaluate(() => document.querySelector('.menu__play').click());
+  await page.waitForSelector('#ui-root.is-playing', { state: 'attached', timeout: 10000 });
+}
+await sleep(800);
+
+const spots = {
+  'phase1-spawn': { x: 0.5, z: 30, yaw: 0 },
+  plaza: { x: 0, z: 14, yaw: 0 },
+  orchard: { x: 22, z: 6, yaw: -0.9 },
+  pond: { x: -25.5, z: -14, yaw: 0.5 },
+};
+for (const [name, s] of Object.entries(spots)) {
+  await page.evaluate((s) => {
+    const g = window.__kf.game;
+    g.controller.spawn({ x: s.x, y: 0, z: s.z }, Math.PI);
+    g.cam.yaw = s.yaw;
+    g.cam.pitch = 0.44;
+    g.cam.distance = 9.5;
+    g.cam.initialised = false;
+  }, s);
+  await sleep(700);
+  results[name] = await sample(2500);
+}
+
+if (isMenu) {
+  await page.keyboard.press('Escape');
+  await sleep(500);
+  const f0 = await page.evaluate(() => window.__kf.game.gfx.renderer.info.render.frame);
+  await sleep(2000);
+  const f1 = await page.evaluate(() => window.__kf.game.gfx.renderer.info.render.frame);
+  results.paused = { renderCallsIn2s: f1 - f0 };
+}
+
+console.log(JSON.stringify({ url: BASE, quality: QUALITY, mobile: MOBILE, results }, null, 1));
+await browser.close();

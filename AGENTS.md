@@ -22,8 +22,10 @@ Guidance for any developer or AI coding agent contributing to this repository.
 npm run dev                      # dev server on :5173
 npm run typecheck                # tsc --noEmit
 npm run build                    # typecheck + production bundle (dist/)
-npm run shots                    # screenshots (needs dev server); --only a,b  --quality low  --no-mobile
-npm test                         # physics + touch checks (needs dev server)
+npm run shots                    # gameplay screenshots (needs dev server); --only a,b  --quality low  --no-mobile
+npm run shots:ui                 # UI screenshots on 6 devices -> screenshots/phase-2/; --only desktop,phone-portrait
+npm test                         # physics + touch + UI checks (needs dev server)
+node scripts/perf-check.mjs      # draw calls / triangles / frame times (menu, gameplay, paused)
 ```
 
 The test scripts use `playwright-core` with `channel: 'chrome'`, so they need Google Chrome
@@ -32,7 +34,12 @@ installed locally. They rely on the `?debug` hook (`window.__kf.game`).
 ## Architecture
 
 ```
-Game (core/Game.ts)
+Game (core/Game.ts)       flow state machine: loading → menu → starting → playing ⇄ paused
+ ├─ SettingsStore / ProfileStore (core/Settings.ts)  LocalStorage, validated, observable
+ ├─ AudioManager      Web Audio buses; procedural UI sounds (buttons carry data-sound)
+ ├─ UI (ui/)          LoadingScreen, MainMenu, GameHud, PauseMenu, SettingsPanel, ComingSoonPanel, Veil
+ │                    built once, shown/hidden by class; Modal is the shared panel shell
+ ├─ MenuShot          menu hero-shot camera, blended into FollowCamera on Play
  ├─ GameRenderer      WebGL renderer, shadows, EffectComposer (bloom → grade → output)
  ├─ FruitParadise     builds the world in staged steps (loading progress), owns CollisionWorld
  │   ├─ WorldLayout   *single source of truth*: paths, pond SDF, bridge, platform, ground height
@@ -62,6 +69,16 @@ Key conventions:
   `core/GlobalUniforms.ts`.
 - **Quality tiers** (`core/Quality.ts`) control every density and budget. New systems must read
   their counts from `QualitySettings`.
+- **One loop, one scene, screens built once.** The menu is the live world seen through
+  `MenuShot`; never add a second renderer, scene or `requestAnimationFrame` loop. UI screens are
+  created in `Game`'s constructor and only shown/hidden; Restart and Main Menu reuse every object
+  (`resetSession`). `npm run test:ui` fails if listeners, DOM nodes, scene objects or GPU
+  resources grow across cycles.
+- **Input is gated by flow state.** `Input.setEnabled(state === 'playing')`; entering `playing`
+  blurs focused buttons so Space can't click them. Paused frames are not rendered.
+- **UI style.** Use the tokens in `styles/tokens.css` and the `button()` / `Modal` helpers. No
+  `backdrop-filter`. Animate only `transform`/`opacity`, and never inside the filtered logo SVG.
+  Don't show numbers for systems that don't exist yet; mark future features "coming soon".
 - **Framerate independence.** Use `damp`, `dampAngle` and `stepSpring` from `utils/math.ts`; never
   per-frame lerp constants.
 
@@ -78,6 +95,7 @@ Key conventions:
 ## Definition of done (any visual or gameplay task)
 
 - `npm run build` passes with no TypeScript errors.
-- `npm test` passes (physics 11/11, touch 5/5), or the checks are updated with the new expectations.
-- Screenshots reviewed at desktop and mobile sizes; no console errors in `screenshots/*-console.log`.
+- `npm test` passes (physics 11/11, touch 5/5, UI 40/40), or the checks are updated with the new expectations.
+- Screenshots reviewed at desktop and mobile sizes (`npm run shots`, `npm run shots:ui`); no console
+  errors in `screenshots/**/*-console.log`.
 - PROJECT_STATUS.md updated.

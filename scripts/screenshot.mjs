@@ -130,7 +130,9 @@ async function runViewport(label, contextOpts) {
   const q = label === 'mobile' ? '' : `&quality=${QUALITY}`;
   await page.goto(`${BASE}?debug${q}`, { waitUntil: 'load' });
   try {
-    await page.waitForSelector('#ui-root.is-playing', { state: 'attached', timeout: 90000 });
+    await page.waitForSelector('#ui-root.is-menu', { state: 'attached', timeout: 90000 });
+    await page.evaluate(() => document.querySelector('.menu__play').click());
+    await page.waitForSelector('#ui-root.is-playing', { state: 'attached', timeout: 10000 });
   } catch (err) {
     await page.screenshot({ path: resolve(OUT, `${label}-FAILED.png`) });
     console.log(`${label}: game did not start.\n${logs.join('\n')}`);

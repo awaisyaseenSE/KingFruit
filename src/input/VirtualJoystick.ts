@@ -51,6 +51,11 @@ export class VirtualJoystick {
 
   private onUp = (e: PointerEvent): void => {
     if (e.pointerId !== this.pointerId) return;
+    this.release();
+  };
+
+  /** Let go of the stick (pointer up, or when gameplay input is disabled). */
+  release(): void {
     this.pointerId = null;
     this.value.x = 0;
     this.value.y = 0;
@@ -58,7 +63,7 @@ export class VirtualJoystick {
     this.element.classList.remove('is-active');
     this.element.style.left = '';
     this.element.style.top = '';
-  };
+  }
 
   private update(x: number, y: number): void {
     let dx = x - this.originX;

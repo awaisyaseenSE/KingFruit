@@ -1,0 +1,162 @@
+/**
+ * Audio buses and procedural UI sounds.
+ *
+ * - **SFX:** short UI sounds (button pop, toggle tick, whoosh, back) synthesised with the Web
+ *   Audio API, with no audio files. The Sound Effects volume setting controls them.
+ * - **Music:** the bus and its volume control exist, but no music track is implemented yet
+ *   (planned for a later phase). The Music volume setting is stored and applied to the bus.
+ *
+ * The AudioContext is created on the first user gesture (browser autoplay policy). The one-time
+ * unlock listeners remove themselves afterwards.
+ */
+
+export type UiSound = 'tap' | 'play' | 'toggle' | 'open' | 'close' | 'tick';
+
+export class AudioManager {
+  private ctx: AudioContext | null = null;
+  private master: GainNode | null = null;
+  private sfxBus: GainNode | null = null;
+  private musicBus: GainNode | null = null;
+  private sfxVolume = 0.8;
+  private musicVolume = 0.7;
+  private lastTick = 0;
+
+  constructor() {
+    const unlock = (): void => {
+      window.removeEventListener('pointerdown', unlock, true);
+      window.removeEventListener('keydown', unlock, true);
+      this.ensureContext();
+    };
+    window.addEventListener('pointerdown', unlock, true);
+    window.addEventListener('keydown', unlock, true);
+  }
+
+  /** True once the browser allowed audio to start. */
+  get ready(): boolean {
+    return this.ctx !== null && this.ctx.state === 'running';
+  }
+
+  setVolumes(music: number, sfx: number): void {
+    this.musicVolume = Math.max(0, Math.min(1, music));
+    this.sfxVolume = Math.max(0, Math.min(1, sfx));
+    if (this.ctx && this.sfxBus && this.musicBus) {
+      const t = this.ctx.currentTime;
+      this.sfxBus.gain.setTargetAtTime(this.sfxVolume, t, 0.02);
+      this.musicBus.gain.setTargetAtTime(this.musicVolume, t, 0.02);
+    }
+  }
+
+  /** Pause everything while the tab is hidden or the game is suspended. */
+  suspend(): void {
+    void this.ctx?.suspend();
+  }
+
+  resume(): void {
+    if (this.ctx && this.ctx.state !== 'running') void this.ctx.resume();
+  }
+
+  play(sound: UiSound): void {
+    const ctx = this.ensureContext();
+    if (!ctx || !this.sfxBus || this.sfxVolume <= 0.001) return;
+    const t = ctx.currentTime + 0.005;
+    switch (sound) {
+      case 'tap':
+        this.blip(t, 520, 760, 0.09, 0.22, 'triangle');
+        this.blip(t + 0.012, 1560, 1900, 0.05, 0.05, 'sine');
+        break;
+      case 'play':
+        this.blip(t, 392, 523, 0.12, 0.22, 'triangle');
+        this.blip(t + 0.09, 523, 659, 0.12, 0.2, 'triangle');
+        this.blip(t + 0.18, 659, 1046, 0.22, 0.2, 'triangle');
+        this.sparkle(t + 0.2);
+        break;
+      case 'toggle':
+        this.blip(t, 880, 1180, 0.06, 0.14, 'sine');
+        break;
+      case 'tick': {
+        // Rate-limited so dragging a slider sounds like a soft ratchet, not a buzz.
+        if (ctx.currentTime - this.lastTick < 0.045) return;
+        this.lastTick = ctx.currentTime;
+        this.blip(t, 1400, 1500, 0.025, 0.06, 'sine');
+        break;
+      }
+      case 'open':
+        this.whoosh(t, 0.22, 600, 2400, 0.12);
+        this.blip(t + 0.05, 600, 900, 0.1, 0.12, 'sine');
+        break;
+      case 'close':
+        this.whoosh(t, 0.18, 2200, 500, 0.1);
+        this.blip(t + 0.02, 700, 480, 0.08, 0.12, 'sine');
+        break;
+    }
+  }
+
+  private ensureContext(): AudioContext | null {
+    if (this.ctx) {
+      if (this.ctx.state === 'suspended' && !document.hidden) void this.ctx.resume();
+      return this.ctx;
+    }
+    const Ctor = window.AudioContext ?? (window as unknown as { webkitAudioContext?: typeof AudioContext }).webkitAudioContext;
+    if (!Ctor) return null;
+    try {
+      const ctx = new Ctor();
+      this.master = ctx.createGain();
+      this.master.gain.value = 0.9;
+      this.master.connect(ctx.destination);
+      this.sfxBus = ctx.createGain();
+      this.sfxBus.gain.value = this.sfxVolume;
+      this.sfxBus.connect(this.master);
+      this.musicBus = ctx.createGain();
+      this.musicBus.gain.value = this.musicVolume;
+      this.musicBus.connect(this.master);
+      this.ctx = ctx;
+    } catch {
+      return null;
+    }
+    return this.ctx;
+  }
+
+  /** A short pitched note with a soft attack and exponential release. */
+  private blip(t: number, f0: number, f1: number, dur: number, gain: number, type: OscillatorType): void {
+    const ctx = this.ctx!;
+    const osc = ctx.createOscillator();
+    const env = ctx.createGain();
+    osc.type = type;
+    osc.frequency.setValueAtTime(f0, t);
+    osc.frequency.exponentialRampToValueAtTime(f1, t + dur * 0.6);
+    env.gain.setValueAtTime(0.0001, t);
+    env.gain.exponentialRampToValueAtTime(gain, t + 0.008);
+    env.gain.exponentialRampToValueAtTime(0.0001, t + dur);
+    osc.connect(env).connect(this.sfxBus!);
+    osc.start(t);
+    osc.stop(t + dur + 0.02);
+    osc.onended = () => env.disconnect();
+  }
+
+  private sparkle(t: number): void {
+    for (let i = 0; i < 4; i++) this.blip(t + i * 0.05, 1800 + i * 380, 2400 + i * 420, 0.08, 0.035, 'sine');
+  }
+
+  /** Filtered noise sweep. */
+  private whoosh(t: number, dur: number, fromHz: number, toHz: number, gain: number): void {
+    const ctx = this.ctx!;
+    const len = Math.ceil(ctx.sampleRate * dur);
+    const buffer = ctx.createBuffer(1, len, ctx.sampleRate);
+    const data = buffer.getChannelData(0);
+    for (let i = 0; i < len; i++) data[i] = (Math.random() * 2 - 1) * (1 - i / len);
+    const src = ctx.createBufferSource();
+    src.buffer = buffer;
+    const filter = ctx.createBiquadFilter();
+    filter.type = 'bandpass';
+    filter.Q.value = 1.2;
+    filter.frequency.setValueAtTime(fromHz, t);
+    filter.frequency.exponentialRampToValueAtTime(toHz, t + dur);
+    const env = ctx.createGain();
+    env.gain.setValueAtTime(0.0001, t);
+    env.gain.exponentialRampToValueAtTime(gain, t + dur * 0.3);
+    env.gain.exponentialRampToValueAtTime(0.0001, t + dur);
+    src.connect(filter).connect(env).connect(this.sfxBus!);
+    src.start(t);
+    src.onended = () => env.disconnect();
+  }
+}

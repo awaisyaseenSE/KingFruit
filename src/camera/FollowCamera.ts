@@ -7,11 +7,17 @@ import { groundHeight } from '../world/WorldLayout';
  * player, orbits on user input, and never dips below the terrain.
  */
 export class FollowCamera {
+  static readonly DEFAULT_PITCH = 0.44;
   readonly camera: THREE.PerspectiveCamera;
   yaw = 0; // 0 = camera south of the player (+Z), looking north (-Z)
-  pitch = 0.44;
+  pitch = FollowCamera.DEFAULT_PITCH;
   distance = 9.5;
-  private readonly target = new THREE.Vector3();
+  /** Starting distance after a reset (Settings → camera distance). */
+  preferredDistance = 9.5;
+  /** Look-ahead strength; lowered by the Reduce Motion setting. */
+  lookAheadScale = 1;
+  /** The damped point the camera looks at (player + look-ahead). */
+  readonly target = new THREE.Vector3();
   private readonly lookAhead = new THREE.Vector3();
   private readonly desired = new THREE.Vector3();
   private initialised = false;
@@ -32,6 +38,14 @@ export class FollowCamera {
     return new THREE.Vector2(Math.cos(this.yaw), -Math.sin(this.yaw));
   }
 
+  /** Back to the default framing behind the player; the next update snaps instead of easing. */
+  reset(yaw = 0): void {
+    this.yaw = yaw;
+    this.pitch = FollowCamera.DEFAULT_PITCH;
+    this.distance = this.preferredDistance;
+    this.initialised = false;
+  }
+
   applyInput(yawDelta: number, pitchDelta: number, zoomDelta: number): void {
     this.yaw += yawDelta;
     this.pitch = clamp(this.pitch + pitchDelta, 0.3, 1.1);
@@ -40,7 +54,8 @@ export class FollowCamera {
 
   update(dt: number, playerPos: THREE.Vector3, playerVel: THREE.Vector3): void {
     // Look slightly ahead of the player so the path in front is visible.
-    this.lookAhead.set(playerVel.x * 0.32, 0, playerVel.z * 0.32);
+    const ahead = 0.32 * this.lookAheadScale;
+    this.lookAhead.set(playerVel.x * ahead, 0, playerVel.z * ahead);
     const goal = this.desired.copy(playerPos).add(this.lookAhead);
     goal.y += 1.0;
 

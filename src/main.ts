@@ -9,4 +9,5 @@ game.start().catch((err) => {
   console.error('[KingFruit] failed to start', err);
   const status = document.querySelector('.loading__status');
   if (status) status.textContent = 'Something went wrong while loading. Please refresh.';
+  document.querySelector('.loading')?.classList.add('is-error');
 });

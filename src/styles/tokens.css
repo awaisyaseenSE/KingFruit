@@ -1,0 +1,80 @@
+/* ==================================================================== */
+/* Design tokens: King Fruit premium cartoon UI (see ART_DIRECTION.md §8) */
+/* ==================================================================== */
+
+:root {
+  /* Brand palette */
+  --gold: #ffc83d;
+  --gold-hi: #ffe58c;
+  --gold-lo: #f29f1a;
+  --gold-lip: #b8670c;
+  --gold-ink: #7a3f06;
+
+  --forest: #164a35;
+  --forest-hi: #2b7a56;
+  --forest-lo: #0f3a28;
+  --forest-ink: #0b2a1d;
+
+  --lime: #8dd94a;
+  --lime-hi: #c4f37f;
+  --lime-lo: #5aae2c;
+  --lime-lip: #3a7d1f;
+  --lime-ink: #285f14;
+
+  --cream: #fff4d6;
+  --cream-hi: #fffcf2;
+  --cream-lo: #f1dba6;
+  --cream-well: #ead19a;
+  --cream-lip: #c9a463;
+
+  --cherry: #e83b50;
+  --cherry-hi: #ff8a99;
+  --cherry-lo: #c42339;
+  --cherry-lip: #8e1428;
+  --cherry-ink: #6e0d1d;
+
+  --brown: #6b3306;
+
+  /* Type */
+  --font: 'Fredoka', ui-rounded, 'Segoe UI Rounded', 'Segoe UI', system-ui, sans-serif;
+  --text: var(--forest);
+
+  /* Spacing scale */
+  --s1: 4px;
+  --s2: 8px;
+  --s3: 12px;
+  --s4: 16px;
+  --s5: 24px;
+  --s6: 32px;
+
+  /* Safe-area aware edges */
+  --edge-t: max(14px, env(safe-area-inset-top));
+  --edge-r: max(16px, env(safe-area-inset-right));
+  --edge-b: max(14px, env(safe-area-inset-bottom));
+  --edge-l: max(16px, env(safe-area-inset-left));
+
+  /* Motion */
+  --spring: cubic-bezier(0.34, 1.56, 0.64, 1);
+  --ease-out: cubic-bezier(0.22, 1, 0.36, 1);
+
+  /* Elevation */
+  --drop: 0 10px 24px rgba(16, 32, 12, 0.28);
+  --drop-lg: 0 24px 56px rgba(8, 28, 16, 0.45);
+
+  font-family: var(--font);
+}
+
+/* Cartoon text outline (8-way) used on light text over saturated faces. */
+.kf-outline {
+  --o: 0.075em;
+  text-shadow:
+    var(--o) 0 0 var(--stroke),
+    calc(var(--o) * -1) 0 0 var(--stroke),
+    0 var(--o) 0 var(--stroke),
+    0 calc(var(--o) * -1) 0 var(--stroke),
+    var(--o) var(--o) 0 var(--stroke),
+    calc(var(--o) * -1) var(--o) 0 var(--stroke),
+    var(--o) calc(var(--o) * -1) 0 var(--stroke),
+    calc(var(--o) * -1) calc(var(--o) * -1) 0 var(--stroke),
+    0 0.16em 0 var(--stroke);
+}

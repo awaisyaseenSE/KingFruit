@@ -84,10 +84,14 @@ export const isTouchDevice = (): boolean =>
   typeof window !== 'undefined' &&
   (window.matchMedia('(pointer: coarse)').matches || 'ontouchstart' in window);
 
-function detectTier(): QualityTier {
+/** Tier forced through the URL (`?quality=`), used by tests and for troubleshooting. */
+export function urlQualityOverride(): QualityTier | null {
   const param = new URLSearchParams(window.location.search).get('quality');
-  if (param === 'low' || param === 'medium' || param === 'high') return param;
+  return param === 'low' || param === 'medium' || param === 'high' ? param : null;
+}
 
+/** Best tier for this device, from simple hardware hints. */
+export function detectTier(): QualityTier {
   const ua = navigator.userAgent;
   const mobile = /Android|iPhone|iPad|iPod|Mobile/i.test(ua) || isTouchDevice();
   const cores = navigator.hardwareConcurrency ?? 4;
@@ -97,7 +101,16 @@ function detectTier(): QualityTier {
   return cores >= 4 ? 'high' : 'medium';
 }
 
-export function createQualitySettings(): QualitySettings {
-  const tier = detectTier();
+/**
+ * Resolves the tier to run: URL override, then the player's saved preference, then
+ * auto-detection. The tier is fixed for the session because it decides how dense the
+ * world is when it is built; the Settings screen reloads the page to change it.
+ */
+export function resolveTier(preference: 'auto' | QualityTier): QualityTier {
+  return urlQualityOverride() ?? (preference === 'auto' ? detectTier() : preference);
+}
+
+export function createQualitySettings(preference: 'auto' | QualityTier = 'auto'): QualitySettings {
+  const tier = resolveTier(preference);
   return { tier, ...PRESETS[tier] };
 }
