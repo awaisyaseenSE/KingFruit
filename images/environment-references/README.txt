@@ -1,0 +1,1 @@
+Environment bhi characters ki tarah soft, rounded aur colorful hona chahiye. Low-poly blocks ya Minecraft jaisi graphics nahi chahiye.

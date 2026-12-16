@@ -1,0 +1,70 @@
+import * as THREE from 'three';
+import { clamp, damp } from '../utils/math';
+import { groundHeight } from '../world/WorldLayout';
+
+/**
+ * Smooth elevated third-person camera. Follows a look-ahead point in front of the
+ * player, orbits on user input, and never dips below the terrain.
+ */
+export class FollowCamera {
+  readonly camera: THREE.PerspectiveCamera;
+  yaw = 0; // 0 = camera south of the player (+Z), looking north (-Z)
+  pitch = 0.44;
+  distance = 9.5;
+  private readonly target = new THREE.Vector3();
+  private readonly lookAhead = new THREE.Vector3();
+  private readonly desired = new THREE.Vector3();
+  private initialised = false;
+
+  static readonly MIN_DISTANCE = 7;
+  static readonly MAX_DISTANCE = 18;
+
+  constructor(aspect: number) {
+    this.camera = new THREE.PerspectiveCamera(40, aspect, 0.1, 900);
+  }
+
+  /** Unit vectors for camera-relative movement on the ground plane. */
+  get forward(): THREE.Vector2 {
+    return new THREE.Vector2(-Math.sin(this.yaw), -Math.cos(this.yaw));
+  }
+
+  get right(): THREE.Vector2 {
+    return new THREE.Vector2(Math.cos(this.yaw), -Math.sin(this.yaw));
+  }
+
+  applyInput(yawDelta: number, pitchDelta: number, zoomDelta: number): void {
+    this.yaw += yawDelta;
+    this.pitch = clamp(this.pitch + pitchDelta, 0.3, 1.1);
+    this.distance = clamp(this.distance + zoomDelta, FollowCamera.MIN_DISTANCE, FollowCamera.MAX_DISTANCE);
+  }
+
+  update(dt: number, playerPos: THREE.Vector3, playerVel: THREE.Vector3): void {
+    // Look slightly ahead of the player so the path in front is visible.
+    this.lookAhead.set(playerVel.x * 0.32, 0, playerVel.z * 0.32);
+    const goal = this.desired.copy(playerPos).add(this.lookAhead);
+    goal.y += 1.0;
+
+    if (!this.initialised) {
+      this.target.copy(goal);
+      this.initialised = true;
+    }
+    this.target.x = damp(this.target.x, goal.x, 5, dt);
+    this.target.z = damp(this.target.z, goal.z, 5, dt);
+    this.target.y = damp(this.target.y, goal.y, 3.5, dt);
+
+    const horiz = Math.cos(this.pitch) * this.distance;
+    const cx = this.target.x + Math.sin(this.yaw) * horiz;
+    const cz = this.target.z + Math.cos(this.yaw) * horiz;
+    let cy = this.target.y + Math.sin(this.pitch) * this.distance;
+    cy = Math.max(cy, groundHeight(cx, cz) + 1.2);
+    this.camera.position.set(cx, cy, cz);
+    this.camera.lookAt(this.target);
+  }
+
+  resize(aspect: number): void {
+    this.camera.aspect = aspect;
+    // Portrait phones: widen the view so the character keeps context.
+    this.camera.fov = aspect < 0.8 ? 55 : aspect < 1.2 ? 47 : 40;
+    this.camera.updateProjectionMatrix();
+  }
+}

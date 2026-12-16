@@ -1,0 +1,83 @@
+# AGENTS.md: Working on King Fruit: Crown Rush
+
+Guidance for any developer or AI coding agent contributing to this repository.
+
+## Ground rules
+
+1. **Never modify, move or delete `images/`.** It holds the owner's art references. They are
+   inspiration only and must never be imported, copied into `public/`, or shipped.
+2. **Visual quality over feature count.** Read [ART_DIRECTION.md](ART_DIRECTION.md) before touching
+   anything visible. No flat colours, no low-poly facets, no harsh lighting, no generic UI.
+3. **No paid assets, APIs or backends.** Prefer procedural generation. Any external asset must be
+   CC0/MIT/OFL-class and recorded in [ASSET_LICENSES.md](ASSET_LICENSES.md).
+4. **Stay within the current phase.** Check [ROADMAP.md](ROADMAP.md) and stop for owner review at
+   the end of each phase. Don't implement later-phase systems early.
+5. **Verify visually.** Run the game and look at real screenshots before claiming a visual change
+   works. Don't claim testing you didn't do.
+6. **Keep [PROJECT_STATUS.md](PROJECT_STATUS.md) current** at the end of every work session.
+
+## Commands
+
+```bash
+npm run dev                      # dev server on :5173
+npm run typecheck                # tsc --noEmit
+npm run build                    # typecheck + production bundle (dist/)
+npm run shots                    # screenshots (needs dev server); --only a,b  --quality low  --no-mobile
+npm test                         # physics + touch checks (needs dev server)
+```
+
+The test scripts use `playwright-core` with `channel: 'chrome'`, so they need Google Chrome
+installed locally. They rely on the `?debug` hook (`window.__kf.game`).
+
+## Architecture
+
+```
+Game (core/Game.ts)
+ ├─ GameRenderer      WebGL renderer, shadows, EffectComposer (bloom → grade → output)
+ ├─ FruitParadise     builds the world in staged steps (loading progress), owns CollisionWorld
+ │   ├─ WorldLayout   *single source of truth*: paths, pond SDF, bridge, platform, ground height
+ │   ├─ Placement     deterministic scatter plan (trees, bushes, rocks, flower patches)
+ │   └─ builders      Terrain, Paths, Trees, Flora, Rocks, Pond, Bridge, RoyalPlatform, Sky, Ambient
+ ├─ CherryCharacter   visual rig + procedural animation (reads CherryAnimInput)
+ ├─ CharacterController  kinematic motor: input → velocity → collisions → ground height
+ ├─ FollowCamera      third-person camera
+ ├─ Input             keyboard, pointer orbit, VirtualJoystick, hop button
+ └─ Hud               DOM overlay
+```
+
+Key conventions:
+
+- **+Y up; the default camera looks toward -Z.** The platform is at the origin and the player spawns
+  on the south path (+Z).
+- **Gameplay and visuals share the same functions.** If you move a path or the pond, change
+  `WorldLayout.ts` only; terrain, paths, water, placement and collisions all follow.
+- **Determinism.** All scatter uses the seeded `Rng` (`utils/random.ts`). Don't use `Math.random()`
+  for world layout (it's fine for cosmetic animation timing).
+- **Draw-call discipline.** Static scenery is merged per material (and per spatial chunk for trees);
+  repeated small things use `InstancedMesh`. Merged geometry must go through `prepForMerge`
+  (position/normal/color/aWind) so attribute sets match.
+- **Shader patches, not custom materials.** Extend built-in materials through
+  `materials/ShaderPatches.ts` (`applyWind`, `applyRimLight`, `applySoftBottomShade`,
+  `applyOcclusionFade`) so lighting, shadows and fog keep working. Shared animated uniforms live in
+  `core/GlobalUniforms.ts`.
+- **Quality tiers** (`core/Quality.ts`) control every density and budget. New systems must read
+  their counts from `QualitySettings`.
+- **Framerate independence.** Use `damp`, `dampAngle` and `stepSpring` from `utils/math.ts`; never
+  per-frame lerp constants.
+
+## Adding a new fruit character (Phase 3+)
+
+1. Write a `surface(dir, out)` function describing the fruit shape (see `cherrySurface`).
+2. Create a skin texture in `materials/Textures.ts` and a `MeshPhysicalMaterial` with clearcoat and
+   `applyRimLight`.
+3. Reuse `CartoonEye`, `CartoonMouth`, `createBlush`, `createBrow`; position them with `dirFromAngles`.
+4. Reuse the animation logic from `CherryCharacter.update`. Factor it into a shared base class
+   when the second fruit is added.
+5. Add closeup scenarios to `scripts/screenshot.mjs` and review the renders.
+
+## Definition of done (any visual or gameplay task)
+
+- `npm run build` passes with no TypeScript errors.
+- `npm test` passes (physics 11/11, touch 5/5), or the checks are updated with the new expectations.
+- Screenshots reviewed at desktop and mobile sizes; no console errors in `screenshots/*-console.log`.
+- PROJECT_STATUS.md updated.
