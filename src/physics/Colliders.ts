@@ -44,6 +44,27 @@ export class CollisionWorld {
   }
 
   /**
+   * True when a circle of radius `r` at (x, z) touches no obstacle, is out of the water (or on
+   * the bridge deck) and lies inside the play boundary. Used to validate collectible spawns.
+   */
+  isFree(x: number, z: number, r: number): boolean {
+    if (Math.hypot(x, z) > WORLD.playRadius - r) return false;
+    if (pondSDF(x, z) < r && !isOnBridge(x, z)) return false;
+    const x0 = Math.floor((x - r) / CELL) - 1;
+    const x1 = Math.floor((x + r) / CELL) + 1;
+    const z0 = Math.floor((z - r) / CELL) - 1;
+    const z1 = Math.floor((z + r) / CELL) + 1;
+    for (let ix = x0; ix <= x1; ix++) {
+      for (let iz = z0; iz <= z1; iz++) {
+        const list = this.cells.get(this.key(ix, iz));
+        if (!list) continue;
+        for (const c of list) if (Math.hypot(c.x - x, c.z - z) < c.r + r) return false;
+      }
+    }
+    return true;
+  }
+
+  /**
    * Push a circle of radius `radius` at (pos.x, pos.z) out of all obstacles.
    * Returns the accumulated push normal (zero when nothing was hit) so the caller
    * can remove velocity into walls.

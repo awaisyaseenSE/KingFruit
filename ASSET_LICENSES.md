@@ -29,7 +29,10 @@ licence risk for commercial publication (e.g. CrazyGames).
 | All textures (cherry skin, eyes, leaf, cobblestones, marble emblem, banner, carpet, butterfly wings, grass detail) | Painted procedurally in `src/materials/Textures.ts` | Project-owned |
 | Game logo, cherry mascot illustration, UI icon set, coin/trophy/hat illustrations (`src/ui/art/`) | Hand-written SVG (Phase 2) | Project-owned |
 | Loading-screen scenery (hills, clouds, flowers, leaf clusters) | Hand-written SVG/CSS in `src/ui/LoadingScreen.ts`, `src/styles/screens.css` | Project-owned |
-| UI sound effects (tap, play, toggle, open/close, slider tick) | Synthesised at runtime with the Web Audio API (`src/audio/AudioManager.ts`); no audio files | Project-owned |
+| UI and gameplay sound effects (tap, play, toggle, open/close, slider tick, fruit pickup, golden fruit, evolution, royal fanfare) | Synthesised at runtime with the Web Audio API (`src/audio/AudioManager.ts`); no audio files | Project-owned |
+| Phase 3 fruit characters, crown, cape, collectibles (3D) | Generated in code (`src/characters/fruits.ts`, `src/gameplay/Collectibles.ts`) | Project-owned |
+| Fruit skins (strawberry seeds, orange peel, mango gradient, pineapple scales, watermelon stripes), particle sprites | Painted procedurally (`src/materials/FruitTextures.ts`, `src/gameplay/Effects.ts`) | Project-owned |
+| Fruit portraits, basket icon, "KING FRUIT!" title | Hand-written SVG (`src/ui/art/FruitPortraits.ts`, `src/ui/Screens.ts`, `src/ui/art/Logo.ts`) | Project-owned |
 | Favicon (`public/favicon.svg`) | Hand-written SVG | Project-owned |
 
 ## Reference images (`images/`)
@@ -42,7 +45,8 @@ visual inspiration** and are:
 - **not** placed in `public/`, and
 - **not** included in the production build (`dist/`).
 
-This includes the Phase 2 UI/UX references in `images/Phase2-images/` (Behance, Dribbble, Pikbest,
+This includes the Phase 3 concept images in `images/Phase3-images/` (AI-generated concepts
+supplied by the owner as guidance) and the Phase 2 UI/UX references in `images/Phase2-images/` (Behance, Dribbble, Pikbest,
 Fiverr, app-store screenshots and similar). The logo, buttons, panels and icons were designed
 from scratch following the rules in `ART_DIRECTION.md` §8; nothing was traced or copied.
 

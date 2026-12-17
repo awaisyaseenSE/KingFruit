@@ -113,3 +113,45 @@ export function logoSvg(className = ''): string {
   </g>
 </svg>`;
 }
+
+/**
+ * Layered gold celebration title ("KING FRUIT!") in the same style as the logo title, with a
+ * small crown. Used by the final-evolution celebration.
+ */
+export function royalTitleSvg(text: string): string {
+  const id = nextId('royal');
+  const layer = (extra: string) =>
+    `<text x="320" y="190" text-anchor="middle" textLength="560" lengthAdjust="spacingAndGlyphs" ${extra}>${text}</text>`;
+  return `
+<svg class="kf-royal-title" viewBox="0 0 640 230" role="img" aria-label="${text}">
+  <defs>
+    <linearGradient id="${id}gold" x1="0" y1="105" x2="0" y2="195" gradientUnits="userSpaceOnUse">
+      <stop offset="0" stop-color="#fff7cf"/><stop offset="0.3" stop-color="#ffe17a"/>
+      <stop offset="0.6" stop-color="#ffc83d"/><stop offset="1" stop-color="#f29a16"/>
+    </linearGradient>
+    <linearGradient id="${id}gloss" x1="0" y1="105" x2="0" y2="150" gradientUnits="userSpaceOnUse">
+      <stop offset="0" stop-color="#fff" stop-opacity="0.85"/><stop offset="1" stop-color="#fff" stop-opacity="0.05"/>
+    </linearGradient>
+    <clipPath id="${id}top"><rect x="0" y="95" width="640" height="46"/></clipPath>
+    <filter id="${id}shadow" x="-10%" y="-10%" width="120%" height="140%">
+      <feDropShadow dx="0" dy="7" stdDeviation="6" flood-color="#2a1503" flood-opacity="0.45"/>
+    </filter>
+  </defs>
+  <g transform="translate(320 52)">
+    <path d="M-56 34 L-66 -14 L-30 8 L0 -36 L30 8 L66 -14 L56 34 Z" fill="url(#${id}gold)" stroke="#6b3306" stroke-width="6" stroke-linejoin="round"/>
+    <rect x="-60" y="26" width="120" height="18" rx="8" fill="url(#${id}gold)" stroke="#6b3306" stroke-width="6"/>
+    <circle cx="0" cy="12" r="8" fill="#e8103a" stroke="#6e0d1d" stroke-width="3"/>
+    <circle cx="-66" cy="-16" r="7" fill="#ffe17a" stroke="#6b3306" stroke-width="3.5"/>
+    <circle cx="0" cy="-38" r="7" fill="#ffe17a" stroke="#6b3306" stroke-width="3.5"/>
+    <circle cx="66" cy="-16" r="7" fill="#ffe17a" stroke="#6b3306" stroke-width="3.5"/>
+  </g>
+  <g font-family="Fredoka, ui-rounded, sans-serif" font-weight="700" font-size="100" letter-spacing="1">
+    ${layer(`fill="#fff4d6" stroke="#fff4d6" stroke-width="30" stroke-linejoin="round" filter="url(#${id}shadow)"`)}
+    ${layer('fill="#6b3306" stroke="#6b3306" stroke-width="15" stroke-linejoin="round" transform="translate(0 10)"')}
+    ${layer('fill="#6b3306" stroke="#6b3306" stroke-width="15" stroke-linejoin="round"')}
+    ${layer('fill="#d9820f" transform="translate(0 5)"')}
+    ${layer(`fill="url(#${id}gold)"`)}
+    ${layer(`fill="url(#${id}gloss)" clip-path="url(#${id}top)"`)}
+  </g>
+</svg>`;
+}

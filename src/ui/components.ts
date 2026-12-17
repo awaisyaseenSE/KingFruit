@@ -1,5 +1,6 @@
 import { coinArt, glyph } from './art/icons';
-import { cherryMascotSvg } from './art/CherryMascot';
+import { fruitPortraitSvg } from './art/FruitPortraits';
+import type { FruitId } from '../characters/fruits';
 import { fromHtml, h } from './dom';
 
 /**
@@ -33,37 +34,73 @@ export class CoinCounter {
 export class FruitBadge {
   readonly el: HTMLDivElement;
   private readonly name: HTMLSpanElement;
+  private readonly medal: HTMLSpanElement;
+  private current: FruitId | null = null;
 
-  constructor(fruit = 'Cherry') {
-    this.name = h('span', 'kf-fruit__name', fruit);
-    const medal = fromHtml(`<span class="kf-fruit__medal">${cherryMascotSvg({ portrait: true })}</span>`);
-    this.el = h('div', 'kf-fruit', medal, h('span', 'kf-fruit__plate', h('span', 'kf-fruit__label', 'Playing as'), this.name));
+  constructor(fruit: FruitId = 'cherry', name = 'Cherry') {
+    this.name = h('span', 'kf-fruit__name', name);
+    this.medal = h('span', 'kf-fruit__medal');
+    this.el = h('div', 'kf-fruit', this.medal, h('span', 'kf-fruit__plate', h('span', 'kf-fruit__label', 'Playing as'), this.name));
+    this.set(fruit, name);
   }
 
-  set(fruit: string): void {
-    this.name.textContent = fruit;
+  set(fruit: FruitId, name: string): void {
+    this.name.textContent = name;
+    if (fruit !== this.current) {
+      this.current = fruit;
+      this.medal.innerHTML = fruitPortraitSvg(fruit);
+      this.el.dataset.fruit = fruit;
+    }
   }
 }
 
-/** Experience / evolution progress bar with a level star. (Prepared for a later phase.) */
+/** Evolution XP bar: stage star, animated fill with caption, and the next fruit's portrait. */
 export class XpBar {
   readonly el: HTMLDivElement;
   private readonly fill: HTMLDivElement;
   private readonly level: HTMLSpanElement;
   private readonly caption: HTMLSpanElement;
+  private readonly next: HTMLSpanElement;
+  private readonly nextLabel: HTMLSpanElement;
+  private nextFruit: FruitId | 'max' | null = null;
+  private lastFraction = -1;
 
   constructor() {
     this.fill = h('div', 'kf-xp__fill');
     this.level = h('span', 'kf-xp__level', '1');
     this.caption = h('span', 'kf-xp__caption', '');
+    this.next = h('span', 'kf-xp__next-icon');
+    this.nextLabel = h('span', 'kf-xp__next-label', 'Next');
     const star = h('span', 'kf-xp__star', fromHtml(glyph('star')), this.level);
-    this.el = h('div', 'kf-xp', star, h('div', 'kf-xp__track', this.fill, this.caption));
+    const track = h('div', 'kf-xp__track', this.fill, this.caption);
+    this.el = h('div', 'kf-xp', star, track, h('span', 'kf-xp__next', this.next, this.nextLabel));
   }
 
-  set(level: number, fraction: number, caption = ''): void {
+  /** `next` = upcoming fruit (portrait) or 'max' at the final stage. */
+  set(level: number, fraction: number, caption = '', next?: FruitId | 'max', nextName = ''): void {
     this.level.textContent = String(level);
-    this.fill.style.transform = `scaleX(${Math.max(0, Math.min(1, fraction)).toFixed(3)})`;
+    const f = Math.max(0, Math.min(1, fraction));
+    this.fill.style.transform = `scaleX(${f.toFixed(3)})`;
+    if (f > this.lastFraction && this.lastFraction >= 0) {
+      this.el.classList.remove('is-gain');
+      void this.el.offsetWidth;
+      this.el.classList.add('is-gain');
+    }
+    this.lastFraction = f;
     this.caption.textContent = caption;
+    if (next && next !== this.nextFruit) {
+      this.nextFruit = next;
+      this.next.innerHTML = next === 'max' ? glyph('crown') : fruitPortraitSvg(next);
+      this.el.classList.toggle('is-max', next === 'max');
+    }
+    this.nextLabel.textContent = next === 'max' ? 'Max' : nextName ? `Next` : '';
+    this.next.title = nextName;
+  }
+
+  /** Forget the previous fill so a session reset doesn't play the gain pulse. */
+  resetPulse(): void {
+    this.lastFraction = -1;
+    this.el.classList.remove('is-gain');
   }
 }
 

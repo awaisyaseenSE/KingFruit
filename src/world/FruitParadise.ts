@@ -1,7 +1,7 @@
 import * as THREE from 'three';
 import type { QualitySettings } from '../core/Quality';
 import { CollisionWorld } from '../physics/Colliders';
-import { createWorldPlan } from './Placement';
+import { createWorldPlan, type WorldPlan } from './Placement';
 import { createTerrain } from './Terrain';
 import { createPaths } from './Paths';
 import { createTrees } from './Trees';
@@ -22,6 +22,8 @@ export class FruitParadise {
   readonly root = new THREE.Group();
   readonly collisions = new CollisionWorld();
   crownAnchor = new THREE.Vector3();
+  /** The deterministic placement plan (available after `build`). */
+  plan!: WorldPlan;
 
   private updaters: Array<(dt: number, time: number, player: THREE.Vector3) => void> = [];
 
@@ -37,7 +39,7 @@ export class FruitParadise {
     const steps: Array<[string, () => void]> = [];
     let plan!: ReturnType<typeof createWorldPlan>;
 
-    steps.push(['Planning the garden', () => (plan = createWorldPlan())]);
+    steps.push(['Planning the garden', () => (plan = this.plan = createWorldPlan())]);
     steps.push([
       'Painting the sky',
       () => {

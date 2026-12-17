@@ -82,6 +82,33 @@ await sleep(100);
 const yaw1 = await page.evaluate(() => window.__kf.game.cam.yaw);
 check('right-half drag orbits the camera', Math.abs(yaw1 - yaw0) > 0.2, { yaw0, yaw1 });
 
+// Phase 3: the same touch controls with the biggest character (King Watermelon).
+await page.evaluate(() => {
+  const g = window.__kf.game;
+  g.debugSetStage(5);
+  g.controller.spawn({ x: 0.4, y: 0, z: 24 }, Math.PI);
+  g.cam.yaw = 0;
+});
+await sleep(600);
+const k0 = await pos();
+await touch('touchStart', [[100, 650]]);
+for (let i = 1; i <= 6; i++) {
+  await touch('touchMove', [[100, 650 - i * 10]]);
+  await sleep(30);
+}
+await sleep(1100);
+const k1 = await pos();
+await touch('touchEnd', []);
+check('King Watermelon: joystick moves forward', k1.z < k0.z - 3, { before: k0, after: k1 });
+await sleep(900);
+const kg = (await pos()).y;
+const hop2 = await (await page.$('.hop-button')).boundingBox();
+await touch('touchStart', [[hop2.x + hop2.width / 2, hop2.y + hop2.height / 2]]);
+await touch('touchEnd', []);
+await sleep(200);
+const ka = (await pos()).y;
+check('King Watermelon: Hop button jumps', ka > kg + 0.4, { ground: kg, air: ka });
+
 await browser.close();
 console.log(failed ? `\n${failed} touch check(s) failed` : '\nall touch checks passed');
 process.exit(failed ? 1 : 0);

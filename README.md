@@ -4,10 +4,10 @@ An original, premium-looking stylised 3D browser game about adorable fruit chara
 a golden crown. It is built with **Three.js + TypeScript + Vite** and targets desktop and mobile web
 (planned for publication on CrazyGames).
 
-> **Current state: Phase 2, premium UI/UX.** The game opens with an illustrated loading screen and a
-> main menu staged in the live 3D garden, then plays as in Phase 1: a fully playable cherry
-> exploring Fruit Paradise, with a HUD, pause menu and saved settings. AI opponents, evolution,
-> power-ups and the crown objective come in later phases (see [ROADMAP.md](ROADMAP.md)).
+> **Current state: Phase 3, fruit collection and evolution.** From the main menu, play as Cherry,
+> collect fruit around Fruit Paradise, earn XP and evolve through Strawberry, Orange, Mango and
+> Pineapple into **King Watermelon** (gold crown, royal cape). AI opponents and the competitive
+> Golden Crown come in later phases (see [ROADMAP.md](ROADMAP.md)).
 
 ## Quick start
 
@@ -47,7 +47,9 @@ src/
   main.ts                 entry point
   core/                   Game loop, renderer + post-processing, quality tiers, shared uniforms
   world/                  Fruit Paradise: layout, terrain, paths, trees, flora, pond, bridge, platform, sky, ambient life
-  characters/             Cherry rig + animation, character controller, reusable face parts
+  characters/             Shared fruit rig + animation (FruitCharacter), the six fruit designs,
+                          PlayerAvatar (stage switching), character controller, face parts
+  gameplay/               Evolution config + progression, collectibles, evolution sequence, VFX
   camera/                 Smooth third-person follow camera
   input/                  Keyboard, mouse/touch orbit, virtual joystick
   physics/                2D collision world (circles, pond, boundary)
@@ -74,7 +76,10 @@ npm run shots:ui      # every UI screen on 6 device sizes -> screenshots/phase-2
 npm run test:physics  # 11 gameplay assertions (movement, collision, bridge, platform, jump)
 npm run test:touch    # virtual joystick, Hop button and camera drag via real touch events
 npm run test:ui       # 40 UI checks: every button, pause gating, settings persistence, leaks
-npm test              # all three suites
+npm run test:gameplay # 21 Phase 3 checks: collection, XP, evolution, respawn, resets, leaks
+npm test              # all four suites
+npm run shots:p3      # Phase 3 screenshots -> screenshots/phase-3/
+npm run balance       # real-time pacing bot (takes ~2-3 minutes)
 node scripts/perf-check.mjs [url] [--mobile]   # render cost (draw calls, triangles, frame times)
 ```
 

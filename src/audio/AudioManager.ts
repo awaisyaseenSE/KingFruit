@@ -1,8 +1,9 @@
 /**
  * Audio buses and procedural UI sounds.
  *
- * - **SFX:** short UI sounds (button pop, toggle tick, whoosh, back) synthesised with the Web
- *   Audio API, with no audio files. The Sound Effects volume setting controls them.
+ * - **SFX:** short UI sounds (button pop, toggle tick, whoosh, back) and gameplay sounds (fruit
+ *   pickup, golden fruit, evolution, royal fanfare), all synthesised with the Web Audio API
+ *   (no audio files). The Sound Effects volume setting controls them.
  * - **Music:** the bus and its volume control exist, but no music track is implemented yet
  *   (planned for a later phase). The Music volume setting is stored and applied to the bus.
  *
@@ -11,6 +12,7 @@
  */
 
 export type UiSound = 'tap' | 'play' | 'toggle' | 'open' | 'close' | 'tick';
+export type GameSound = 'evolve' | 'royal' | 'golden';
 
 export class AudioManager {
   private ctx: AudioContext | null = null;
@@ -88,6 +90,70 @@ export class AudioManager {
         this.whoosh(t, 0.18, 2200, 500, 0.1);
         this.blip(t + 0.02, 700, 480, 0.08, 0.12, 'sine');
         break;
+    }
+  }
+
+  /**
+   * Juicy pickup: a pitched "bloop" plus a soft sparkle. `tier` (0..5) raises the pitch for
+   * more valuable fruit; a little random detune keeps repeated pickups from sounding robotic.
+   */
+  collect(tier: number): void {
+    const ctx = this.ensureContext();
+    if (!ctx || !this.sfxBus || this.sfxVolume <= 0.001) return;
+    const t = ctx.currentTime + 0.005;
+    const base = 440 * Math.pow(2, (tier * 2 + (Math.random() - 0.5) * 0.6) / 12);
+    this.blip(t, base * 0.75, base * 1.5, 0.11, 0.2, 'sine');
+    this.blip(t + 0.02, base * 2, base * 2.6, 0.06, 0.06, 'triangle');
+    this.blip(t + 0.07, base * 3, base * 3.3, 0.08, 0.035, 'sine');
+  }
+
+  playGame(sound: GameSound): void {
+    const ctx = this.ensureContext();
+    if (!ctx || !this.sfxBus || this.sfxVolume <= 0.001) return;
+    const t = ctx.currentTime + 0.005;
+    switch (sound) {
+      case 'golden': {
+        const notes = [784, 988, 1175, 1568, 1976];
+        notes.forEach((f, i) => this.blip(t + i * 0.055, f, f * 1.01, 0.22, 0.09, 'triangle'));
+        this.sparkle(t + 0.2);
+        break;
+      }
+      case 'evolve': {
+        // Rising swirl, then a bright major chord.
+        this.whoosh(t, 0.55, 400, 3200, 0.1);
+        for (let i = 0; i < 6; i++) this.blip(t + i * 0.06, 330 * Math.pow(2, i / 5), 330 * Math.pow(2, (i + 1) / 5), 0.09, 0.07, 'sine');
+        for (const f of [523, 659, 784, 1046]) this.blip(t + 0.45, f, f, 0.6, 0.08, 'triangle');
+        this.sparkle(t + 0.5);
+        break;
+      }
+      case 'royal': {
+        // Short fanfare: brassy saw through a low-pass, G–C–E–G, then a held C major chord.
+        const ctx2 = ctx;
+        const lp = ctx2.createBiquadFilter();
+        lp.type = 'lowpass';
+        lp.frequency.value = 2400;
+        lp.connect(this.sfxBus);
+        const note = (time: number, f: number, dur: number, gain: number) => {
+          const o = ctx2.createOscillator();
+          const g = ctx2.createGain();
+          o.type = 'sawtooth';
+          o.frequency.setValueAtTime(f, time);
+          g.gain.setValueAtTime(0.0001, time);
+          g.gain.exponentialRampToValueAtTime(gain, time + 0.03);
+          g.gain.setValueAtTime(gain, time + dur * 0.7);
+          g.gain.exponentialRampToValueAtTime(0.0001, time + dur);
+          o.connect(g).connect(lp);
+          o.start(time);
+          o.stop(time + dur + 0.05);
+          o.onended = () => g.disconnect();
+        };
+        [392, 523, 659, 784].forEach((f, i) => note(t + i * 0.13, f, 0.16, 0.05));
+        for (const f of [523, 659, 784, 1046]) note(t + 0.55, f, 1.1, 0.035);
+        window.setTimeout(() => lp.disconnect(), 2500);
+        this.sparkle(t + 0.6);
+        this.sparkle(t + 0.9);
+        break;
+      }
     }
   }
 

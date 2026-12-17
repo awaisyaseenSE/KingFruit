@@ -2,7 +2,7 @@ import * as THREE from 'three';
 import type { CollisionWorld } from '../physics/Colliders';
 import { groundHeight } from '../world/WorldLayout';
 import { angleDelta, clamp, damp, dampAngle } from '../utils/math';
-import type { CherryAnimInput } from './CherryCharacter';
+import type { FruitAnimInput } from './FruitCharacter';
 
 /**
  * Kinematic character motor: smooth acceleration/deceleration, responsive turning,
@@ -32,7 +32,13 @@ export const MOVE_TUNING = {
   stepUp: 0.5,
 };
 
+export type MoveTuning = typeof MOVE_TUNING;
+
 export class CharacterController {
+  /** Live tuning; evolution stages replace it via `setTuning`. Starts as the cherry's. */
+  readonly tuning: MoveTuning = { ...MOVE_TUNING };
+  /** Temporary multiplier on max speed (e.g. 0.35 during an evolution). */
+  speedScale = 1;
   readonly position = new THREE.Vector3();
   readonly velocity = new THREE.Vector3();
   heading = Math.PI; // facing -Z (toward the platform) at spawn
@@ -46,7 +52,7 @@ export class CharacterController {
   private readonly prevVel = new THREE.Vector2();
   private readonly accelSmoothed = new THREE.Vector2();
   private readonly normal = { x: 0, z: 0 };
-  readonly anim: CherryAnimInput = {
+  readonly anim: FruitAnimInput = {
     speed: 0,
     speedNorm: 0,
     grounded: true,
@@ -58,8 +64,13 @@ export class CharacterController {
 
   constructor(
     private readonly collisions: CollisionWorld,
-    private readonly radius: number,
+    /** Collision radius (m); grows with each evolution stage. */
+    public radius: number,
   ) {}
+
+  setTuning(t: Partial<MoveTuning>): void {
+    Object.assign(this.tuning, t);
+  }
 
   spawn(at: THREE.Vector3, heading = Math.PI): void {
     this.position.set(at.x, groundHeight(at.x, at.z), at.z);
@@ -69,7 +80,7 @@ export class CharacterController {
   }
 
   update(dt: number, intent: MoveIntent): void {
-    const T = MOVE_TUNING;
+    const T = this.tuning;
     const vx = this.velocity.x;
     const vz = this.velocity.z;
 
@@ -77,8 +88,9 @@ export class CharacterController {
     const len = Math.hypot(intent.x, intent.z);
     const ix = len > 1 ? intent.x / len : intent.x;
     const iz = len > 1 ? intent.z / len : intent.z;
-    const tx = ix * T.maxSpeed;
-    const tz = iz * T.maxSpeed;
+    const maxSpeed = T.maxSpeed * this.speedScale;
+    const tx = ix * maxSpeed;
+    const tz = iz * maxSpeed;
     let rate = len > 0.01 ? T.acceleration : T.deceleration;
     if (len > 0.01 && vx * tx + vz * tz < 0) rate *= T.reverseBoost;
     if (!this.grounded) rate *= 0.6;

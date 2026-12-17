@@ -1,41 +1,32 @@
 import * as THREE from 'three';
-import { cherrySkinTexture, leafTexture, softDotTexture } from '../materials/Textures';
+import { softDotTexture } from '../materials/Textures';
 import { applyRimLight } from '../materials/ShaderPatches';
-import { taperedTube } from '../utils/geometry';
 import { clamp, damp, lerp, smoothstep, stepSpring, type Spring } from '../utils/math';
 import { CartoonEye } from './parts/CartoonEye';
-import { CartoonMouth, createBlush, createBrow, dirFromAngles } from './parts/FaceFeatures';
+import { CartoonMouth, createBlush, createBrow, dirFromAngles, type SurfaceFn } from './parts/FaceFeatures';
 
 /**
- * Cherry — the playable hero of Phase 1.
+ * Shared rig and procedural animation for every fruit character (Cherry → King Watermelon).
+ *
+ * A fruit supplies a `FruitDesign` (body shape, skin, colours, face placement, accessories);
+ * everything else (eyes, brows, blush, live mouth, mitten arms, bean shoes, contact shadow and
+ * the full animation set) is shared. The animation code is the Phase 1 cherry's, unchanged,
+ * with its cherry-specific constants moved into the design.
  *
  * Hierarchy (character faces +Z):
- *   root                     world position / heading (set by the controller)
+ *   root                     world position / heading / evolution scale (set by PlayerAvatar)
  *   ├ shadow                 soft contact shadow on the ground
  *   ├ footL / footR          legs + glossy shoes, animated by the walk cycle
  *   └ hips                   squash & stretch + lean pivot (at the bottom of the body)
  *       └ body               bob offset
- *           ├ skin           deformed sphere with a stem dimple
+ *           ├ skin           the fruit body
  *           ├ eyes, brows, mouth, blush
  *           ├ armL / armR    shoulder pivots
- *           └ stemPivot      stem + leaf with spring wobble
+ *           ├ topPivot       stem / leaves / calyx / crown with spring wobble
+ *           └ extras         cape, chain, ...
  */
 
-const R = 0.56; // body radius
-const HIP_Y = 0.2; // body bottom above the ground
-
-/** Maps a unit direction from the body centre to the cherry's surface. */
-function cherrySurface(dir: THREE.Vector3, out: THREE.Vector3): THREE.Vector3 {
-  const theta = Math.acos(clamp(dir.y, -1, 1));
-  // Gentle heart-ish widening around the upper middle, slightly flatter top/bottom.
-  let r = R * (1 + 0.03 * Math.sin(theta * 2) ** 2);
-  // Stem dimple.
-  const dip = Math.exp(-((theta / 0.34) ** 2)) * 0.16 * R;
-  out.set(dir.x * r * 1.04, dir.y * r * 0.95 - dip, dir.z * r);
-  return out;
-}
-
-export interface CherryAnimInput {
+export interface FruitAnimInput {
   /** Horizontal speed (m/s). */
   speed: number;
   /** Speed relative to max (0..1). */
@@ -50,20 +41,139 @@ export interface CherryAnimInput {
   heightAboveGround: number;
 }
 
-export class CherryCharacter {
+/** State handed to a design's `animate` hook (capes, crowns, sparkles). */
+export interface FruitAnimState {
+  time: number;
+  dt: number;
+  move: number;
+  air: number;
+  squash: number;
+  localAccel: THREE.Vector2;
+  turnRate: number;
+  verticalVelocity: number;
+}
+
+export interface FruitColors {
+  /** Eyelids: the mid skin tone. */
+  lid: string;
+  /** Arms and hands. */
+  limb: string;
+  shoe: string;
+  /** Optional two-tone sneaker sole. */
+  sole?: string;
+  brow: string;
+  blush: string;
+  /** Warm Fresnel rim tint. */
+  rim: string;
+  iris?: [string, string, string];
+  lash?: string;
+  mouth?: { cavity: string; tongue: string };
+}
+
+export interface FruitDesign {
+  id: string;
+  name: string;
+  /** Nominal body radius used to project face features onto the surface. */
+  radius: number;
+  /** Body bottom above the ground. */
+  hipY: number;
+  /** Body centre above the hips. */
+  bodyY: number;
+  surface: SurfaceFn;
+  skin: THREE.Mesh;
+  colors: FruitColors;
+  eye: { radius: number; yaw: number; pitch: number; look?: number };
+  brow: { yaw: number; pitch: number; length: number; tilt?: number };
+  blush: { yaw: number; pitch: number; w: number; h: number };
+  mouth: { pitch: number };
+  arm: { yaw: number; pitch: number; inset?: number; scale?: number };
+  feet: { spacing: number; scale?: number; legLength?: number };
+  shadow: { w: number; d: number };
+  /** Stem / leaves / calyx / crown, placed at `anchor` (body space) with a spring wobble. */
+  top?: { anchor: THREE.Vector3; object: THREE.Object3D; spring?: number };
+  /** Extra parts parented to the body (cape, chain, ...). */
+  extras?: THREE.Object3D[];
+  animate?: (s: FruitAnimState) => void;
+  /** Optional regalia reveal (0 = hidden, 1 = shown), used by the royal evolution. */
+  reveal?: (k: number) => void;
+}
+
+/** Deform a UV sphere onto a surface function (UV seam moved to the back). */
+export function surfaceGeometry(surface: SurfaceFn, widthSegments = 96, heightSegments = 72): THREE.BufferGeometry {
+  const g = new THREE.SphereGeometry(1, widthSegments, heightSegments);
+  g.rotateY(-Math.PI / 2);
+  const p = g.getAttribute('position') as THREE.BufferAttribute;
+  const dir = new THREE.Vector3();
+  const out = new THREE.Vector3();
+  for (let i = 0; i < p.count; i++) {
+    dir.fromBufferAttribute(p, i).normalize();
+    surface(dir, out);
+    p.setXYZ(i, out.x, out.y, out.z);
+  }
+  g.computeVertexNormals();
+  return g;
+}
+
+/** Glossy physical material with the warm rim patch used by every fruit part. */
+export function glossy(
+  color: string | null,
+  rim: string,
+  opts: THREE.MeshPhysicalMaterialParameters = {},
+  rimStrength = 0.25,
+  rimPower = 2.4,
+): THREE.MeshPhysicalMaterial {
+  const m = new THREE.MeshPhysicalMaterial({
+    ...(color ? { color } : {}),
+    roughness: 0.3,
+    clearcoat: 1,
+    clearcoatRoughness: 0.08,
+    envMapIntensity: 1.1,
+    ...opts,
+  });
+  applyRimLight(m, { color: rim, power: rimPower, strength: rimStrength });
+  return m;
+}
+
+/** Bean-shaped shoe shared by every fruit. */
+let shoeGeometry: THREE.BufferGeometry | null = null;
+function getShoeGeometry(): THREE.BufferGeometry {
+  if (shoeGeometry) return shoeGeometry;
+  const g = new THREE.SphereGeometry(1, 28, 18);
+  const sp = g.getAttribute('position') as THREE.BufferAttribute;
+  for (let i = 0; i < sp.count; i++) {
+    let x = sp.getX(i);
+    let y = sp.getY(i);
+    let z = sp.getZ(i);
+    if (y < -0.25) y = -0.25 + (y + 0.25) * 0.2; // flat sole
+    z *= 1 + Math.max(0, z) * 0.15; // slightly longer toe
+    y += Math.max(0, z) ** 3 * 0.12; // toe spring
+    x *= 1 - Math.max(0, -z) * 0.1;
+    sp.setXYZ(i, x * 0.105, y * 0.085, z * 0.15);
+  }
+  g.computeVertexNormals();
+  shoeGeometry = g;
+  return g;
+}
+
+export class FruitCharacter {
   readonly root = new THREE.Group();
+  readonly design: FruitDesign;
   private readonly hips = new THREE.Group();
   private readonly body = new THREE.Group();
   private readonly footL = new THREE.Group();
   private readonly footR = new THREE.Group();
   private readonly armL = new THREE.Group();
   private readonly armR = new THREE.Group();
-  private readonly stemPivot = new THREE.Group();
+  private readonly topPivot = new THREE.Group();
   private readonly eyes: CartoonEye[] = [];
   private readonly brows: THREE.Group[] = [];
   private readonly browBase: Array<{ pos: THREE.Vector3; rot: THREE.Euler }> = [];
   private readonly mouth: CartoonMouth;
   private readonly shadow: THREE.Mesh;
+  private readonly animState: FruitAnimState;
+
+  /** Step-rate multiplier; bigger fruits take slower, longer strides. */
+  gaitScale = 1;
 
   // Animation state.
   private time = 0;
@@ -89,110 +199,78 @@ export class CherryCharacter {
   /** Wave gesture progress 0..1 (-1 = idle). */
   private waveT = -1;
   private waveBlend = 0;
-  /** 0..1: how strongly the cherry looks at the viewer (main menu). */
+  /** Arms-up cheer after collecting a fruit, 0..1 (-1 = idle). */
+  private cheerT = -1;
+  /** 0..1: how strongly the fruit looks at the viewer (main menu). */
   private viewerFocus = 0;
   private viewerFocusTarget = 0;
   /** Sustained happiness while the player hovers the Play button. */
   private eager = 0;
   private eagerTarget = 0;
 
-  constructor() {
-    this.root.name = 'Cherry';
-    this.hips.position.y = HIP_Y;
-    this.body.position.y = R * 0.95;
+  constructor(design: FruitDesign) {
+    this.design = design;
+    const d = design;
+    const R = d.radius;
+    const C = d.colors;
+    this.root.name = d.name;
+    this.hips.position.y = d.hipY;
+    this.body.position.y = d.bodyY;
     this.root.add(this.hips);
     this.hips.add(this.body);
 
     /* ---------------- Materials ---------------- */
-    const skinMat = new THREE.MeshPhysicalMaterial({
-      map: cherrySkinTexture(),
-      roughness: 0.26,
-      clearcoat: 1,
-      clearcoatRoughness: 0.07,
-      envMapIntensity: 1.15,
-    });
-    applyRimLight(skinMat, { color: '#ff5468', power: 2.4, strength: 0.32 });
-    const lidMat = new THREE.MeshPhysicalMaterial({
-      color: '#c9182b',
-      roughness: 0.3,
-      clearcoat: 1,
-      clearcoatRoughness: 0.08,
-      envMapIntensity: 1.1,
-    });
-    applyRimLight(lidMat, { color: '#ff5468', power: 2.4, strength: 0.25 });
-    const limbMat = new THREE.MeshPhysicalMaterial({
-      color: '#b5101f',
-      roughness: 0.3,
-      clearcoat: 1,
-      clearcoatRoughness: 0.1,
-      envMapIntensity: 1.1,
-    });
-    applyRimLight(limbMat, { color: '#ff5468', power: 2.5, strength: 0.25 });
+    const lidMat = glossy(C.lid, C.rim);
+    const limbMat = glossy(C.limb, C.rim, { clearcoatRoughness: 0.1 }, 0.25, 2.5);
     const shoeMat = new THREE.MeshPhysicalMaterial({
-      color: '#8e0b1a',
+      color: C.shoe,
       roughness: 0.22,
       clearcoat: 1,
       clearcoatRoughness: 0.05,
       envMapIntensity: 1.2,
     });
-    const browMat = new THREE.MeshStandardMaterial({ color: '#4a0a14', roughness: 0.45 });
+    const browMat = new THREE.MeshStandardMaterial({ color: C.brow, roughness: 0.45 });
 
     /* ---------------- Body ---------------- */
-    const bodyGeo = new THREE.SphereGeometry(1, 96, 72);
-    bodyGeo.rotateY(-Math.PI / 2); // move the UV seam to the back
-    const p = bodyGeo.getAttribute('position') as THREE.BufferAttribute;
-    const dir = new THREE.Vector3();
-    const out = new THREE.Vector3();
-    for (let i = 0; i < p.count; i++) {
-      dir.fromBufferAttribute(p, i).normalize();
-      cherrySurface(dir, out);
-      p.setXYZ(i, out.x, out.y, out.z);
-    }
-    bodyGeo.computeVertexNormals();
-    const skin = new THREE.Mesh(bodyGeo, skinMat);
-    skin.name = 'CherrySkin';
-    skin.castShadow = true;
-    skin.receiveShadow = true;
-    this.body.add(skin);
+    d.skin.castShadow = true;
+    d.skin.receiveShadow = true;
+    this.body.add(d.skin);
 
-    /* ---------------- Eyes ---------------- */
-    const eyeR = 0.19;
+    /* ---------------- Eyes, brows, blush ---------------- */
+    const eyeR = d.eye.radius;
+    const surf = d.surface;
     for (const side of [-1, 1] as const) {
-      const eye = new CartoonEye({
-        radius: eyeR,
-        lidMaterial: lidMat,
-        side,
-        irisColors: ['#6b1d12', '#1f0507', '#d9703f'],
-      });
-      const d = dirFromAngles(side * 0.38, 0.1);
-      const surf = cherrySurface(d, new THREE.Vector3());
-      eye.root.position.copy(surf).addScaledVector(d, -eyeR * 0.3);
+      const eye = new CartoonEye({ radius: eyeR, lidMaterial: lidMat, side, irisColors: C.iris ?? ['#6b1d12', '#1f0507', '#d9703f'], lashColor: C.lash });
+      const dir = dirFromAngles(side * d.eye.yaw, d.eye.pitch);
+      const pos = surf(dir, new THREE.Vector3());
+      eye.root.position.copy(pos).addScaledVector(dir, -eyeR * 0.3);
       // Face mostly forward (cute, slightly cross-eyed look) rather than along the normal.
-      const look = d.clone().lerp(new THREE.Vector3(0, 0.05, 1), 0.55).normalize();
+      const look = dir.clone().lerp(new THREE.Vector3(0, 0.05, 1), d.eye.look ?? 0.55).normalize();
       eye.root.lookAt(eye.root.position.clone().add(look));
       this.body.add(eye.root);
       this.eyes.push(eye);
 
-      const browDir = dirFromAngles(side * 0.37, 0.6);
-      const brow = createBrow(cherrySurface, browDir, 0.13, browMat);
-      brow.rotateZ(side * -0.12);
+      const browDir = dirFromAngles(side * d.brow.yaw, d.brow.pitch);
+      const brow = createBrow(surf, browDir, d.brow.length, browMat);
+      brow.rotateZ(side * (d.brow.tilt ?? -0.12));
       this.body.add(brow);
       this.brows.push(brow);
       this.browBase.push({ pos: brow.position.clone(), rot: brow.rotation.clone() });
 
-      const blush = createBlush(cherrySurface, R, dirFromAngles(side * 0.66, -0.4), 0.17, 0.1, '#ffb3c4');
-      this.body.add(blush);
+      this.body.add(createBlush(surf, R, dirFromAngles(side * d.blush.yaw, d.blush.pitch), d.blush.w, d.blush.h, C.blush));
     }
 
     /* ---------------- Mouth ---------------- */
-    this.mouth = new CartoonMouth(cherrySurface, R, dirFromAngles(0, -0.22));
+    this.mouth = new CartoonMouth(surf, R, dirFromAngles(0, d.mouth.pitch), C.mouth);
     this.body.add(this.mouth.mesh);
 
     /* ---------------- Arms ---------------- */
+    const armScale = d.arm.scale ?? 1;
     for (const side of [-1, 1] as const) {
       const pivot = side < 0 ? this.armL : this.armR;
-      const d = dirFromAngles(side * 1.42, -0.22);
-      pivot.position.copy(cherrySurface(d, new THREE.Vector3())).addScaledVector(d, -0.03);
+      const dir = dirFromAngles(side * d.arm.yaw, d.arm.pitch);
+      pivot.position.copy(surf(dir, new THREE.Vector3())).addScaledVector(dir, -(d.arm.inset ?? 0.03));
+      pivot.scale.setScalar(armScale);
       const arm = new THREE.Mesh(new THREE.CapsuleGeometry(0.052, 0.13, 6, 12), limbMat);
       arm.position.y = -0.09;
       arm.castShadow = true;
@@ -207,19 +285,9 @@ export class CherryCharacter {
     }
 
     /* ---------------- Feet ---------------- */
-    const shoeGeo = new THREE.SphereGeometry(1, 28, 18);
-    const sp = shoeGeo.getAttribute('position') as THREE.BufferAttribute;
-    for (let i = 0; i < sp.count; i++) {
-      let x = sp.getX(i);
-      let y = sp.getY(i);
-      let z = sp.getZ(i);
-      if (y < -0.25) y = -0.25 + (y + 0.25) * 0.2; // flat sole
-      z *= 1 + Math.max(0, z) * 0.15; // slightly longer toe
-      y += Math.max(0, z) ** 3 * 0.12; // toe spring
-      x *= 1 - Math.max(0, -z) * 0.1;
-      sp.setXYZ(i, x * 0.105, y * 0.085, z * 0.15);
-    }
-    shoeGeo.computeVertexNormals();
+    const shoeGeo = getShoeGeometry();
+    const soleMat = C.sole ? new THREE.MeshPhysicalMaterial({ color: C.sole, roughness: 0.45, clearcoat: 0.4 }) : null;
+    const legLen = d.feet.legLength ?? 0.15;
     for (const [foot, side] of [
       [this.footL, -1],
       [this.footR, 1],
@@ -227,62 +295,34 @@ export class CherryCharacter {
       const shoe = new THREE.Mesh(shoeGeo, shoeMat);
       shoe.position.set(0, 0.021, 0.03);
       shoe.castShadow = true;
-      const leg = new THREE.Mesh(new THREE.CapsuleGeometry(0.042, 0.15, 4, 10), limbMat);
-      leg.position.set(0, 0.15, -0.01);
+      foot.add(shoe);
+      if (soleMat) {
+        // Cream sneaker sole peeking out under the shoe.
+        const sole = new THREE.Mesh(shoeGeo, soleMat);
+        sole.position.set(0, 0.012, 0.03);
+        sole.scale.set(1.07, 0.5, 1.05);
+        foot.add(sole);
+      }
+      const leg = new THREE.Mesh(new THREE.CapsuleGeometry(0.042, legLen, 4, 10), limbMat);
+      leg.position.set(0, legLen, -0.01);
       leg.castShadow = true;
-      foot.add(shoe, leg);
-      foot.position.x = side * 0.17;
+      foot.add(leg);
+      foot.position.x = side * d.feet.spacing;
+      foot.scale.setScalar(d.feet.scale ?? 1);
       this.root.add(foot);
     }
 
-    /* ---------------- Stem & leaf ---------------- */
-    const top = cherrySurface(new THREE.Vector3(0, 1, 0), new THREE.Vector3());
-    this.stemPivot.position.copy(top).add(new THREE.Vector3(0, -0.02, 0));
-    const stemCurve = new THREE.CatmullRomCurve3([
-      new THREE.Vector3(0, 0, 0),
-      new THREE.Vector3(0.015, 0.16, -0.02),
-      new THREE.Vector3(0.07, 0.33, -0.05),
-      new THREE.Vector3(0.16, 0.44, -0.07),
-    ]);
-    const stemGeo = taperedTube(stemCurve, 24, 10, (t) => lerp(0.036, 0.022, t) + Math.exp(-t * 18) * 0.02);
-    const stemColors: number[] = [];
-    const sc = new THREE.Color();
-    const sPos = stemGeo.getAttribute('position') as THREE.BufferAttribute;
-    for (let i = 0; i < sPos.count; i++) {
-      const t = clamp(sPos.getY(i) / 0.45, 0, 1);
-      sc.set('#3f7524').lerp(new THREE.Color('#7fb342'), smoothstep(0, 0.6, t)).lerp(new THREE.Color('#8a6a2e'), smoothstep(0.85, 1, t) * 0.6);
-      stemColors.push(sc.r, sc.g, sc.b);
+    /* ---------------- Top accessory & extras ---------------- */
+    if (d.top) {
+      this.topPivot.position.copy(d.top.anchor);
+      this.topPivot.add(d.top.object);
+      this.body.add(this.topPivot);
     }
-    stemGeo.setAttribute('color', new THREE.Float32BufferAttribute(stemColors, 3));
-    const stem = new THREE.Mesh(
-      stemGeo,
-      new THREE.MeshPhysicalMaterial({ vertexColors: true, roughness: 0.4, clearcoat: 0.5, clearcoatRoughness: 0.2 }),
-    );
-    stem.castShadow = true;
-    this.stemPivot.add(stem);
-
-    const leaf = new THREE.Mesh(
-      this.leafGeometry(0.56, 0.27),
-      new THREE.MeshPhysicalMaterial({
-        map: leafTexture(),
-        roughness: 0.38,
-        clearcoat: 0.6,
-        clearcoatRoughness: 0.25,
-        side: THREE.DoubleSide,
-        envMapIntensity: 0.9,
-      }),
-    );
-    leaf.castShadow = true;
-    const leafPivot = new THREE.Group();
-    leafPivot.position.copy(stemCurve.getPointAt(0.72));
-    leafPivot.rotation.set(0.15, -0.5, -0.55);
-    leafPivot.add(leaf);
-    this.stemPivot.add(leafPivot);
-    this.body.add(this.stemPivot);
+    for (const e of d.extras ?? []) this.body.add(e);
 
     /* ---------------- Contact shadow ---------------- */
     this.shadow = new THREE.Mesh(
-      new THREE.PlaneGeometry(1.25, 1.1).rotateX(-Math.PI / 2),
+      new THREE.PlaneGeometry(d.shadow.w, d.shadow.d).rotateX(-Math.PI / 2),
       new THREE.MeshBasicMaterial({
         map: softDotTexture(),
         color: '#173010',
@@ -295,44 +335,18 @@ export class CherryCharacter {
     );
     this.shadow.renderOrder = 2;
     this.root.add(this.shadow);
-  }
 
-  /** Almond leaf: grid along its length, folded along the midrib and gently curled. */
-  private leafGeometry(length: number, width: number): THREE.BufferGeometry {
-    const nu = 16;
-    const nv = 8;
-    const pos: number[] = [];
-    const uvs: number[] = [];
-    const idx: number[] = [];
-    for (let i = 0; i <= nu; i++) {
-      const u = i / nu;
-      const half = Math.pow(Math.sin(Math.PI * Math.min(1, u * 1.05)), 0.85) * width * 0.5 * (1 - 0.25 * u);
-      for (let j = 0; j <= nv; j++) {
-        const v = (j / nv) * 2 - 1;
-        const x = u * length;
-        const z = v * half;
-        const y = Math.abs(v) * half * 0.45 - u * u * 0.06 + Math.sin(u * Math.PI) * 0.04;
-        pos.push(x, y, z);
-        uvs.push(v * 0.5 + 0.5, u);
-      }
-    }
-    for (let i = 0; i < nu; i++) {
-      for (let j = 0; j < nv; j++) {
-        const a = i * (nv + 1) + j;
-        const b = a + nv + 1;
-        idx.push(a, b, a + 1, a + 1, b, b + 1);
-      }
-    }
-    const g = new THREE.BufferGeometry();
-    g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3));
-    g.setAttribute('uv', new THREE.Float32BufferAttribute(uvs, 2));
-    g.setIndex(idx);
-    g.computeVertexNormals();
-    return g;
+    this.animState = {
+      time: 0,
+      dt: 0,
+      move: 0,
+      air: 0,
+      squash: 1,
+      localAccel: new THREE.Vector2(),
+      turnRate: 0,
+      verticalVelocity: 0,
+    };
   }
-
-  /** Visual radius used by the controller for collisions. */
-  static readonly collisionRadius = 0.45;
 
   /** Friendly wave with the right hand (main menu). Ignored if a wave is already playing. */
   wave(): void {
@@ -347,6 +361,25 @@ export class CherryCharacter {
     }
   }
 
+  /** Happy reaction after collecting a fruit: squash pop, arms up, big smile. */
+  cheer(strength = 1): void {
+    this.cheerT = 0;
+    this.squash.velocity -= 2.4 * strength;
+    this.stemX.velocity -= 3 * strength;
+    this.excitement = Math.max(this.excitement, 0.75 * strength);
+  }
+
+  /** Strong squash impulse (used when this fruit pops out of an evolution). */
+  popImpulse(amount: number): void {
+    this.squash.velocity += amount;
+    this.stemX.velocity -= amount * 1.5;
+  }
+
+  /** Show or hide design regalia (King Watermelon's crown and cape). */
+  setReveal(k: number): void {
+    this.design.reveal?.(k);
+  }
+
   /** Main menu: keep eye contact with the camera instead of wandering around. */
   setViewerFocus(on: boolean): void {
     this.viewerFocusTarget = on ? 1 : 0;
@@ -357,7 +390,7 @@ export class CherryCharacter {
     this.eagerTarget = on ? 1 : 0;
   }
 
-  /** Clear transient animation state (used when a session restarts). */
+  /** Clear transient animation state (used when a session restarts or a fruit is swapped in). */
   resetPose(): void {
     this.squash.value = 1;
     this.squash.velocity = 0;
@@ -370,19 +403,21 @@ export class CherryCharacter {
     this.idleTime = 0;
     this.waveT = -1;
     this.waveBlend = 0;
+    this.cheerT = -1;
     this.excitement = 0;
     this.wasGrounded = true;
   }
 
-  update(dt: number, a: CherryAnimInput): void {
+  update(dt: number, a: FruitAnimInput): void {
     this.time += dt;
     const t = this.time;
+    const d = this.design;
 
     /* ---- Locomotion blends ---- */
     this.moveBlend = damp(this.moveBlend, a.grounded ? a.speedNorm : this.moveBlend * 0.5, 10, dt);
     this.airBlend = damp(this.airBlend, a.grounded ? 0 : 1, 14, dt);
     const move = this.moveBlend;
-    const stepRate = 5 + 8.5 * a.speedNorm;
+    const stepRate = (5 + 8.5 * a.speedNorm) * this.gaitScale;
     if (a.grounded && a.speedNorm > 0.02) this.walkPhase += dt * stepRate;
     else this.walkPhase = damp(this.walkPhase, Math.round(this.walkPhase / Math.PI) * Math.PI, 8, dt);
     const ph = this.walkPhase;
@@ -431,7 +466,7 @@ export class CherryCharacter {
     this.hips.scale.set(sq, s, sq);
 
     /* ---- Body bob, lean and banking ---- */
-    this.body.position.y = R * 0.95 + stepBounce * 0.075 * move + hopLift;
+    this.body.position.y = d.bodyY + stepBounce * 0.075 * move + hopLift;
     this.lean = damp(this.lean, move * 0.14 + clamp(a.localAccel.y * 0.012, -0.12, 0.12), 8, dt);
     this.bank = damp(this.bank, clamp(-a.turnRate * 0.06, -0.25, 0.25) * move, 8, dt);
     this.hips.rotation.x = this.lean;
@@ -459,6 +494,15 @@ export class CherryCharacter {
     this.armL.rotation.set(armSwing, 0, -(0.42 + idleSway + armsUp));
     this.armR.rotation.set(-armSwing, 0, 0.42 + idleSway + armsUp);
 
+    /* ---- Cheer gesture (collection reaction: quick arms-up) ---- */
+    if (this.cheerT >= 0) {
+      this.cheerT += dt / 0.6;
+      const c = Math.sin(Math.min(1, this.cheerT) * Math.PI);
+      this.armL.rotation.z -= c * 1.3;
+      this.armR.rotation.z += c * 1.3;
+      if (this.cheerT >= 1) this.cheerT = -1;
+    }
+
     /* ---- Wave gesture (right hand up, wrist wiggle) ---- */
     let waveEnv = 0;
     if (this.waveT >= 0) {
@@ -476,11 +520,12 @@ export class CherryCharacter {
       this.hips.rotation.z += -0.07 * w + Math.sin(t * 5.5) * 0.015 * w;
     }
 
-    /* ---- Stem secondary motion ---- */
+    /* ---- Top accessory secondary motion ---- */
+    const springK = d.top?.spring ?? 1;
     stepSpring(this.stemX, clamp(-a.localAccel.y * 0.02, -0.4, 0.4) - move * 0.12, 90, 6, dt);
     stepSpring(this.stemZ, clamp(a.localAccel.x * 0.02, -0.4, 0.4) + Math.sin(ph) * 0.05 * move, 90, 6, dt);
-    this.stemPivot.rotation.x = this.stemX.value + (s - 1) * -1.2;
-    this.stemPivot.rotation.z = this.stemZ.value;
+    this.topPivot.rotation.x = (this.stemX.value + (s - 1) * -1.2) * springK;
+    this.topPivot.rotation.z = this.stemZ.value * springK;
 
     /* ---- Face: blinking, gaze, expressions ---- */
     this.excitement = damp(this.excitement, 0, 1.5, dt);
@@ -555,10 +600,24 @@ export class CherryCharacter {
     this.mouth.update();
 
     /* ---- Contact shadow ---- */
-    const h = Math.max(0, a.heightAboveGround);
+    const h = Math.max(0, a.heightAboveGround) / Math.max(0.01, this.root.scale.y);
     const sh = 1 / (1 + h * 1.2);
     this.shadow.position.y = -h + 0.03;
     this.shadow.scale.setScalar(sh * (1 + (1 - s) * 0.6));
     (this.shadow.material as THREE.MeshBasicMaterial).opacity = 0.5 * sh;
+
+    /* ---- Design-specific animation (capes, crowns, ...) ---- */
+    if (d.animate) {
+      const st = this.animState;
+      st.time = t;
+      st.dt = dt;
+      st.move = move;
+      st.air = this.airBlend;
+      st.squash = s;
+      st.localAccel.copy(a.localAccel);
+      st.turnRate = a.turnRate;
+      st.verticalVelocity = a.verticalVelocity;
+      d.animate(st);
+    }
   }
 }

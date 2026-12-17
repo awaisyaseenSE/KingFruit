@@ -59,7 +59,7 @@ const PRESETS: Record<QualityTier, Omit<QualitySettings, 'tier'>> = {
     canopyDetail: 2,
     terrainSegments: 180,
     borderTreeKeep: 0.75,
-    fruitShadows: true,
+    fruitShadows: false,
   },
   high: {
     maxPixelRatio: 2,

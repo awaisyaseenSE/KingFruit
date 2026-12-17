@@ -1,8 +1,9 @@
 # King Fruit: Crown Rush — Art Direction
 
 This document is the visual rulebook for the game. It was written after reviewing every image in
-`images/`: 31 references across three folders for Phase 1 (§2) and 27 UI/UX references in
-`images/Phase2-images/` for Phase 2 (§8), plus their `README.txt` notes. The references are
+`images/`: 31 references across three folders for Phase 1 (§2), 27 UI/UX references in
+`images/Phase2-images/` for Phase 2 (§8) and 14 character/effect concepts in
+`images/Phase3-images/` for Phase 3 (§9), plus their `README.txt` notes. The references are
 **inspiration only**: no reference image, character or layout is copied or shipped. Everything in
 the game is modelled and painted procedurally in code.
 
@@ -84,7 +85,7 @@ the other fruits.
    - Secondary motion on stems and leaves via springs.
    - Expressions blend from parameters (`happy`, `surprised`) and never switch abruptly.
 
-### Planned cast (later phases)
+### The cast (built in Phase 3; see §9 for details)
 
 | Fruit | Shape | Skin | Accessories | Personality |
 | --- | --- | --- | --- | --- |
@@ -235,3 +236,43 @@ the images are shipped.
 No emoji icons, no stock web form controls, no glassmorphism or `backdrop-filter`, no heavy bloom
 behind the UI, no grey/flat buttons, no fake numbers (scores, timers, XP) before those systems exist,
 and no "coming soon" feature that pretends to work.
+
+---
+
+## 9. Phase 3: the fruit cast, collectibles and effects
+
+Written after reviewing all 14 PNGs in `images/Phase3-images/` (6 character panels, 6 gameplay and
+effect scenes, 2 contact sheets) and its `README.txt`. The note says these are AI-generated concepts
+for guidance, the approved cherry must stay as it is, the crown is a cosmetic marker of the final
+evolution (not the Phase 4 objective), and none of them may ship.
+
+### 9.1 What the references taught us
+
+| Observation | Rule we adopted |
+| --- | --- |
+| All six share one face: big brown eyes with two catchlights, short brows, rosy blush, a small open smile with a tongue. | One rig (`characters/FruitCharacter.ts`) gives every fruit the same eyes, brows, blush, live mouth, mitten hands and shoes; only the body, skin and accessories differ. |
+| Limbs match the fruit (red mittens on the strawberry, orange on the orange, green on the King) and the shoes are two-tone sneakers with a cream sole. | Limb and shoe colours come from each design; new fruits get a cream sole. The approved cherry keeps its Phase 1 shoes. |
+| Strawberry: tapered heart, golden seeds sitting in small pits, a leafy calyx. | Heart-cone surface; seeds painted on a staggered lattice (wider toward the poles so they stay round), with a matching bump map for the pits; a two-ring calyx that stands up from a rounded top. |
+| Orange: dimpled peel, stem and a single leaf. | Pore texture plus bump map, five-sepal calyx, stem and leaf. |
+| Mango: asymmetric, tilted, golden-to-coral gradient. | Tilted teardrop with a soft "beak" low on one side; painted yellow → orange → coral blush. |
+| Pineapple: geometric diamond scales with a mark in each, tall leafy crown. | One diamond lattice drives both the geometry displacement and the painted texture (grooves, star mark per scale); scales calm down around the face; three tiers of folded blades. |
+| King Watermelon: wavy dark stripes, jewelled gold crown, red cape with white fur, gold chain with a ruby. | Painted wavy stripes; metallic crown (spikes, tip balls, ruby/emerald/sapphire), velvet cape with sheen and vertical folds, lumpy ermine trim, gold chain and ruby clasp. The cape is animated (flutter, lift in the air). |
+| Collectibles are small, glossy versions of each fruit plus a shining golden one, with a soft glow underneath. | Miniatures reuse the character shapes and skin textures; a soft contact shadow and an additive glow ring under each; the golden fruit is polished metal with rising glints. |
+| Pickups splash juice droplets and sparkles; evolutions are a short pink-and-gold sparkle swirl with a glow; the King's celebration has confetti. | Juice droplets in the fruit's colour plus sparkles; anticipation glow and spiralling sparkles, then a burst and a ground ring; gold and red confetti and slow golden motes around the King. |
+
+### 9.2 Rules
+
+- **Silhouette first:** every stage must read at HUD-portrait size and from the gameplay camera
+  behind and above the fruit (checked in `screenshots/phase-3/`). Tops that matter (strawberry
+  calyx, pineapple crown, King's crown) must rise above the body's shoulder line.
+- **Same material language:** glossy `MeshPhysicalMaterial` with clearcoat and the warm rim patch;
+  peels and scales add a bump map instead of more geometry.
+- **Effects stay controlled:** the evolution glow is a soft orb that fades to nothing at its edge
+  (a hard Fresnel rim read as a soap bubble and was removed); colours stay below the bloom
+  threshold, so effects never wash out the screen. Particle counts scale with the quality tier and
+  Reduce Motion.
+- **Portraits:** each fruit has a 2D portrait (`ui/art/FruitPortraits.ts`) drawn to match its 3D
+  model, using the same face as the cherry mascot. The HUD, the "next fruit" icon and the evolution
+  banner use them.
+- **Celebration UI** follows §8: the "KING FRUIT!" title uses the logo's layered gold lettering,
+  with soft rotating rays and a cream caption. It sits above the King, never on top of him.

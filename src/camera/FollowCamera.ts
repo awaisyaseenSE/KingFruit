@@ -18,6 +18,11 @@ export class FollowCamera {
   lookAheadScale = 1;
   /** The damped point the camera looks at (player + look-ahead). */
   readonly target = new THREE.Vector3();
+  /** Evolution stage framing: distance multiplier and look-at height, eased toward targets. */
+  private zoom = 1;
+  private zoomTarget = 1;
+  private height = 1;
+  private heightTarget = 1;
   private readonly lookAhead = new THREE.Vector3();
   private readonly desired = new THREE.Vector3();
   private initialised = false;
@@ -38,6 +43,21 @@ export class FollowCamera {
     return new THREE.Vector2(Math.cos(this.yaw), -Math.sin(this.yaw));
   }
 
+  /** Frame a bigger or smaller character; eases over about a second unless `instant`. */
+  setStageFraming(zoom: number, height: number, instant = false): void {
+    this.zoomTarget = zoom;
+    this.heightTarget = height;
+    if (instant) {
+      this.zoom = zoom;
+      this.height = height;
+    }
+  }
+
+  /** Current distance including the stage zoom. */
+  get effectiveDistance(): number {
+    return this.distance * this.zoom;
+  }
+
   /** Back to the default framing behind the player; the next update snaps instead of easing. */
   reset(yaw = 0): void {
     this.yaw = yaw;
@@ -56,8 +76,10 @@ export class FollowCamera {
     // Look slightly ahead of the player so the path in front is visible.
     const ahead = 0.32 * this.lookAheadScale;
     this.lookAhead.set(playerVel.x * ahead, 0, playerVel.z * ahead);
+    this.zoom = damp(this.zoom, this.zoomTarget, 2.2, dt);
+    this.height = damp(this.height, this.heightTarget, 2.2, dt);
     const goal = this.desired.copy(playerPos).add(this.lookAhead);
-    goal.y += 1.0;
+    goal.y += this.height;
 
     if (!this.initialised) {
       this.target.copy(goal);
@@ -67,10 +89,11 @@ export class FollowCamera {
     this.target.z = damp(this.target.z, goal.z, 5, dt);
     this.target.y = damp(this.target.y, goal.y, 3.5, dt);
 
-    const horiz = Math.cos(this.pitch) * this.distance;
+    const dist = this.distance * this.zoom;
+    const horiz = Math.cos(this.pitch) * dist;
     const cx = this.target.x + Math.sin(this.yaw) * horiz;
     const cz = this.target.z + Math.cos(this.yaw) * horiz;
-    let cy = this.target.y + Math.sin(this.pitch) * this.distance;
+    let cy = this.target.y + Math.sin(this.pitch) * dist;
     cy = Math.max(cy, groundHeight(cx, cz) + 1.2);
     this.camera.position.set(cx, cy, cz);
     this.camera.lookAt(this.target);

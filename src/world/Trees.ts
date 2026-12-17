@@ -372,9 +372,15 @@ export function createTrees(plan: WorldPlan, quality: TreeQuality): TreesResult 
     if (!map.has(key)) map.set(key, []);
     return map.get(key)!;
   };
-  const fruitMatrices: Record<FruitKind, THREE.Matrix4[]> = { cherry: [], orange: [], apple: [], lemon: [], peach: [] };
+  // Hanging and fallen fruit are merged per spatial chunk (like trunks and canopies) so chunks
+  // outside the view or the shadow camera are culled; one draw call covers every fruit kind.
+  const fruitChunks = new Map<string, THREE.BufferGeometry[]>();
+  const fruitBase = {} as Record<FruitKind, THREE.BufferGeometry>;
+  const addFruit = (kind: FruitKind, mat: THREE.Matrix4, tree: { x: number; z: number }, ty: number) => {
+    const base = (fruitBase[kind] ??= fruitGeometry(kind));
+    chunkOf(fruitChunks, tree.x, tree.z).push(setCenterAttribute(base.clone().applyMatrix4(mat), tree.x, ty, tree.z));
+  };
   /** Owning tree's base position per fruit, so fruit fades together with its tree. */
-  const fruitCenters: Record<FruitKind, number[]> = { cherry: [], orange: [], apple: [], lemon: [], peach: [] };
   const colliders: CircleCollider[] = [];
 
   const m = new THREE.Matrix4();
@@ -421,8 +427,7 @@ export function createTrees(plan: WorldPlan, quality: TreeQuality): TreesResult 
         e.set(rng.range(-0.15, 0.15), rng.range(0, Math.PI * 2), rng.range(-0.15, 0.15));
         q.setFromEuler(e);
         s.setScalar(tree.scale * rng.range(1.25, 1.55));
-        fruitMatrices[fruit].push(new THREE.Matrix4().compose(local, q, s));
-        fruitCenters[fruit].push(tree.x, y, tree.z);
+        addFruit(fruit, new THREE.Matrix4().compose(local, q, s), tree, y);
       }
       if (!isBorder) {
         const fallen = rng.int(1, 4);
@@ -436,8 +441,7 @@ export function createTrees(plan: WorldPlan, quality: TreeQuality): TreesResult 
           q.setFromEuler(e);
           s.setScalar(sc);
           p.set(fx, terrainHeight(fx, fz) + FRUIT_DROP[fruit] * sc - 0.03, fz);
-          fruitMatrices[fruit].push(new THREE.Matrix4().compose(p, q, s));
-          fruitCenters[fruit].push(tree.x, y, tree.z);
+          addFruit(fruit, new THREE.Matrix4().compose(p, q, s), tree, y);
         }
       }
     }
@@ -477,19 +481,13 @@ export function createTrees(plan: WorldPlan, quality: TreeQuality): TreesResult 
     envMapIntensity: 0.9,
   });
   applyOcclusionFade(fruitMat, { center: 'attribute', near: [2.4, 3.4] });
-  (Object.keys(fruitMatrices) as FruitKind[]).forEach((kind) => {
-    const list = fruitMatrices[kind];
-    if (!list.length) return;
-    const geo = fruitGeometry(kind);
-    geo.setAttribute('aCenter', new THREE.InstancedBufferAttribute(new Float32Array(fruitCenters[kind]), 3));
-    const inst = new THREE.InstancedMesh(geo, fruitMat, list.length);
-    inst.name = `Fruit-${kind}`;
-    list.forEach((mat, i) => inst.setMatrixAt(i, mat));
-    inst.instanceMatrix.needsUpdate = true;
-    inst.castShadow = quality.fruitShadows;
-    inst.computeBoundingSphere();
-    group.add(inst);
-  });
+  for (const [key, list] of fruitChunks) {
+    const fruit = new THREE.Mesh(mergeGeometries(list), fruitMat);
+    fruit.name = `TreeFruit-${key}`;
+    fruit.castShadow = quality.fruitShadows;
+    group.add(fruit);
+  }
+  for (const g of Object.values(fruitBase)) g.dispose();
 
   return { object: group, colliders };
 }

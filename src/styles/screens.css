@@ -1559,3 +1559,506 @@ kbd.wide {
 .uikit__ability {
   padding: 8px 8px 30px;
 }
+
+/* ======================= Phase 3: gameplay HUD ======================= */
+
+.hud__left {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 10px;
+}
+
+.hud__right {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+}
+
+.kf-portrait {
+  display: block;
+  width: 100%;
+  height: 100%;
+}
+
+.kf-fruit__medal .kf-portrait {
+  width: 108%;
+  height: 108%;
+  margin-top: 6%;
+}
+
+.hud .kf-xp {
+  width: min(300px, 62vw);
+  margin-left: 4px;
+}
+
+.kf-xp__next {
+  position: relative;
+  display: grid;
+  place-items: center;
+  flex: none;
+  width: 44px;
+  height: 44px;
+  margin-left: 6px;
+  border-radius: 50%;
+  background: radial-gradient(circle at 50% 38%, #fffdf0, var(--cream) 60%, #f3d79a);
+  box-shadow:
+    0 0 0 3px var(--gold),
+    0 0 0 5px var(--brown),
+    0 4px 0 4px rgba(60, 30, 0, 0.25);
+}
+
+.kf-xp__next-icon {
+  display: block;
+  width: 88%;
+  height: 88%;
+  overflow: hidden;
+  border-radius: 50%;
+}
+
+.kf-xp__next-icon .kf-portrait {
+  width: 110%;
+  height: 110%;
+  margin: 4% 0 0 -5%;
+}
+
+.kf-xp.is-max .kf-xp__next-icon {
+  display: grid;
+  place-items: center;
+  color: var(--gold);
+}
+
+.kf-xp.is-max .kf-xp__next-icon .kf-icon {
+  width: 70%;
+  height: 70%;
+  filter: drop-shadow(0 2px 0 var(--gold-lip));
+}
+
+.kf-xp__next-label {
+  position: absolute;
+  bottom: -11px;
+  left: 50%;
+  transform: translateX(-50%);
+  padding: 1px 6px 2px;
+  border-radius: 999px;
+  background: var(--forest);
+  box-shadow: 0 0 0 2px var(--forest-ink);
+  color: var(--lime-hi);
+  font-size: 9.5px;
+  font-weight: 700;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  white-space: nowrap;
+}
+
+.kf-xp__next-label:empty {
+  display: none;
+}
+
+.kf-xp__fill {
+  transition: transform 450ms var(--spring);
+}
+
+.kf-xp.is-max .kf-xp__fill {
+  background: linear-gradient(180deg, var(--gold-hi), var(--gold) 50%, var(--gold-lo));
+}
+
+.kf-xp.is-gain .kf-xp__track {
+  animation: kf-xp-gain 420ms ease-out;
+}
+
+.kf-xp.is-gain .kf-xp__star {
+  animation: kf-pop 420ms var(--spring);
+}
+
+@keyframes kf-xp-gain {
+  30% {
+    box-shadow:
+      0 0 0 3px var(--forest-ink),
+      0 0 0 6px rgba(255, 228, 140, 0.9),
+      inset 0 3px 4px rgba(0, 0, 0, 0.35);
+  }
+}
+
+@keyframes kf-pop {
+  40% {
+    transform: scale(1.25);
+  }
+}
+
+.hud__count {
+  position: relative;
+  display: inline-flex;
+  align-items: center;
+  height: 42px;
+  min-width: 82px;
+  padding: 0 14px 0 44px;
+  border-radius: 999px;
+  background: linear-gradient(180deg, #24664a, var(--forest) 55%, #10392a);
+  box-shadow:
+    0 0 0 3px var(--forest-ink),
+    inset 0 2px 0 rgba(255, 255, 255, 0.2),
+    0 5px 0 3px rgba(8, 30, 20, 0.35);
+}
+
+.hud__count-icon {
+  position: absolute;
+  left: -10px;
+  top: 50%;
+  width: 52px;
+  height: 52px;
+  transform: translateY(-55%);
+}
+
+.hud__count-icon .kf-art {
+  width: 100%;
+  height: 100%;
+  filter: drop-shadow(0 3px 2px rgba(10, 20, 5, 0.35));
+}
+
+.hud__count-value {
+  margin-left: auto;
+  color: var(--cream);
+  font-size: 21px;
+  font-weight: 700;
+  font-variant-numeric: tabular-nums;
+  text-shadow: 0 2px 0 var(--forest-ink);
+}
+
+.hud__count.is-bump {
+  animation: kf-pop 360ms var(--spring);
+}
+
+/* Floating "+XP" labels */
+.xp-floats {
+  position: absolute;
+  inset: 0;
+  overflow: hidden;
+  pointer-events: none;
+}
+
+.xp-float {
+  --c: #fff;
+  --stroke: #3a1a05;
+  position: absolute;
+  left: var(--x);
+  top: var(--y);
+  opacity: 0;
+  color: #fff;
+  font-size: 30px;
+  font-weight: 700;
+  line-height: 1;
+  white-space: nowrap;
+  transform: translate(-50%, -50%);
+  --o: 0.08em;
+  text-shadow:
+    var(--o) 0 0 var(--c),
+    calc(var(--o) * -1) 0 0 var(--c),
+    0 var(--o) 0 var(--c),
+    0 calc(var(--o) * -1) 0 var(--c),
+    var(--o) var(--o) 0 var(--c),
+    calc(var(--o) * -1) var(--o) 0 var(--c),
+    0 0.16em 0 rgba(40, 20, 5, 0.55);
+}
+
+.xp-float small {
+  margin-left: 3px;
+  font-size: 0.55em;
+}
+
+.xp-float.is-golden {
+  font-size: 40px;
+}
+
+.xp-float.is-on {
+  animation: kf-xp-float 950ms cubic-bezier(0.2, 0.9, 0.3, 1) forwards;
+}
+
+@keyframes kf-xp-float {
+  0% {
+    opacity: 0;
+    transform: translate(-50%, -30%) scale(0.5);
+  }
+  18% {
+    opacity: 1;
+    transform: translate(-50%, -80%) scale(1.15);
+  }
+  30% {
+    transform: translate(-50%, -95%) scale(1);
+  }
+  75% {
+    opacity: 1;
+  }
+  100% {
+    opacity: 0;
+    transform: translate(-50%, -190%) scale(0.95);
+  }
+}
+
+/* Evolution banner */
+.evo-banner {
+  position: absolute;
+  top: 15%;
+  left: 50%;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  opacity: 0;
+  transform: translate(-50%, -12px) scale(0.85);
+  transition:
+    opacity 260ms ease,
+    transform 380ms var(--spring);
+  pointer-events: none;
+}
+
+.evo-banner.is-on {
+  opacity: 1;
+  transform: translate(-50%, 0) scale(1);
+}
+
+.evo-banner__ribbon {
+  position: relative;
+  z-index: 1;
+  margin-bottom: -12px;
+  padding: 5px 22px 7px;
+  border-radius: 12px;
+  background: linear-gradient(180deg, #ff6f80, var(--cherry) 55%, #b51f36);
+  box-shadow:
+    0 0 0 3px var(--cherry-ink),
+    inset 0 2px 0 rgba(255, 255, 255, 0.35),
+    0 6px 12px rgba(60, 10, 20, 0.3);
+  color: var(--cream);
+  font-size: 16px;
+  font-weight: 700;
+  letter-spacing: 0.12em;
+  text-transform: uppercase;
+  text-shadow: 0 2px 0 var(--cherry-ink);
+}
+
+.evo-banner__card {
+  display: flex;
+  align-items: center;
+  gap: 14px;
+  padding: 16px 26px 14px 16px;
+  border-radius: 999px;
+  background: linear-gradient(180deg, var(--cream-hi), var(--cream) 50%, #fbe3b0);
+  box-shadow:
+    0 0 0 5px var(--gold),
+    0 0 0 8px var(--brown),
+    0 10px 0 8px rgba(80, 40, 0, 0.3),
+    var(--drop-lg);
+}
+
+.evo-banner__portrait {
+  width: 74px;
+  height: 74px;
+  border-radius: 50%;
+  overflow: hidden;
+  background: radial-gradient(circle at 50% 40%, #fff, #ffe9b0);
+  box-shadow: inset 0 0 0 3px rgba(166, 123, 60, 0.4);
+}
+
+.evo-banner__portrait .kf-portrait {
+  width: 110%;
+  height: 110%;
+  margin: 6% 0 0 -5%;
+}
+
+.evo-banner.is-on .evo-banner__portrait {
+  animation: kf-portrait-pop 700ms var(--spring) 120ms backwards;
+}
+
+@keyframes kf-portrait-pop {
+  from {
+    transform: scale(0.3) rotate(-20deg);
+  }
+}
+
+.evo-banner__name {
+  color: var(--forest);
+  font-size: clamp(26px, 4.5vw, 38px);
+  font-weight: 700;
+  line-height: 1;
+  text-shadow: 0 2px 0 #fff;
+  white-space: nowrap;
+}
+
+.evo-banner__stage {
+  margin-top: 4px;
+  white-space: nowrap;
+  color: var(--gold-ink);
+  font-size: 14px;
+  font-weight: 700;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+}
+
+/* King Fruit celebration */
+.royal-celebration {
+  position: absolute;
+  inset: 0;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: flex-start;
+  padding-top: max(9vh, calc(var(--edge-t) + 64px));
+  opacity: 0;
+  visibility: hidden;
+  transition:
+    opacity 500ms ease,
+    visibility 0s linear 500ms;
+  pointer-events: none;
+}
+
+.royal-celebration.is-on {
+  opacity: 1;
+  visibility: visible;
+  transition: opacity 300ms ease;
+}
+
+.royal-celebration__rays {
+  position: absolute;
+  top: calc(max(9vh, calc(var(--edge-t) + 64px)) - 14vmin);
+  left: 50%;
+  width: 90vmin;
+  height: 90vmin;
+  margin-left: -45vmin;
+  background: repeating-conic-gradient(from 0deg, rgba(255, 228, 140, 0.32) 0 9deg, rgba(255, 228, 140, 0) 9deg 22deg);
+  -webkit-mask: radial-gradient(circle, #000 18%, transparent 62%);
+  mask: radial-gradient(circle, #000 18%, transparent 62%);
+}
+
+.royal-celebration.is-on .royal-celebration__rays {
+  animation: kf-rays 9s linear infinite;
+}
+
+@keyframes kf-rays {
+  to {
+    transform: rotate(360deg);
+  }
+}
+
+.royal-celebration__title {
+  position: relative;
+  width: min(80vw, 500px);
+}
+
+.royal-celebration__title .kf-royal-title {
+  display: block;
+  width: 100%;
+  height: auto;
+  overflow: visible;
+}
+
+.royal-celebration.is-on .royal-celebration__title {
+  animation: kf-royal-in 900ms cubic-bezier(0.2, 1.4, 0.4, 1) backwards;
+}
+
+@keyframes kf-royal-in {
+  from {
+    opacity: 0;
+    transform: scale(0.4) translateY(-30%);
+  }
+}
+
+.royal-celebration__sub {
+  position: relative;
+  margin-top: 4px;
+  padding: 8px 18px;
+  border-radius: 999px;
+  background: rgba(255, 244, 214, 0.94);
+  box-shadow:
+    0 0 0 2px rgba(166, 123, 60, 0.5),
+    0 6px 14px rgba(20, 40, 10, 0.25);
+  color: var(--forest);
+  font-size: clamp(13px, 2vw, 17px);
+  font-weight: 600;
+  text-align: center;
+}
+
+.royal-celebration.is-on .royal-celebration__sub {
+  animation: kf-fade-in 600ms ease 500ms backwards;
+}
+
+/* Pausing freezes every HUD animation (timers run on game time). */
+#ui-root.is-paused .xp-float,
+#ui-root.is-paused .evo-banner *,
+#ui-root.is-paused .royal-celebration *,
+#ui-root.is-paused .kf-xp *,
+#ui-root.is-paused .hud__count {
+  animation-play-state: paused !important;
+}
+
+@media (max-width: 460px) {
+  .hud .kf-xp {
+    width: min(250px, 60vw);
+  }
+
+  .kf-xp__next {
+    width: 38px;
+    height: 38px;
+  }
+
+  .hud__count {
+    height: 38px;
+    min-width: 70px;
+    padding-left: 40px;
+  }
+
+  .hud__count-icon {
+    width: 46px;
+    height: 46px;
+  }
+
+  .hud__right {
+    gap: 8px;
+  }
+
+  .evo-banner__portrait {
+    width: 60px;
+    height: 60px;
+  }
+
+  .hints--touch {
+    top: calc(var(--edge-t) + 140px);
+  }
+}
+
+@media (max-height: 520px) {
+  .hud__left {
+    gap: 6px;
+  }
+
+  .kf-fruit__medal {
+    width: 50px;
+    height: 50px;
+  }
+
+  .evo-banner {
+    top: 22%;
+  }
+
+  .royal-celebration {
+    padding-top: var(--edge-t);
+  }
+
+  .royal-celebration__title {
+    width: min(42vw, 340px);
+  }
+
+  .royal-celebration__sub {
+    font-size: 12px;
+    padding: 5px 14px;
+  }
+}
+
+.reduce-motion .royal-celebration__rays {
+  animation: none !important;
+}
+
+/* Portrait: start the King celebration below the HUD's XP row. */
+@media (max-aspect-ratio: 21/20) {
+  .royal-celebration {
+    padding-top: calc(var(--edge-t) + 150px);
+  }
+}

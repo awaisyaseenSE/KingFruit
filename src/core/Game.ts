@@ -6,7 +6,7 @@ import { CAMERA_DISTANCES, ProfileStore, SettingsStore, type GameSettings } from
 import { FruitParadise } from '../world/FruitParadise';
 import { SKY_COLORS, createEnvironmentMap, createLighting, type SunRig } from '../world/Sky';
 import { WORLD } from '../world/WorldLayout';
-import { CherryCharacter } from '../characters/CherryCharacter';
+import { PlayerAvatar } from '../characters/PlayerAvatar';
 import { CharacterController } from '../characters/CharacterController';
 import { FollowCamera } from '../camera/FollowCamera';
 import { MenuShot } from '../camera/MenuShot';
@@ -18,6 +18,10 @@ import { SettingsPanel } from '../ui/SettingsPanel';
 import { ComingSoonPanel, GameHud, PauseMenu, Veil } from '../ui/Screens';
 import { fontsReady } from '../ui/dom';
 import { clamp, dampAngle } from '../utils/math';
+import { COLLECTIBLES, MAX_STAGE, Progression, STAGES, type CollectibleKind } from '../gameplay/Evolution';
+import { Collectibles } from '../gameplay/Collectibles';
+import { Effects } from '../gameplay/Effects';
+import { EvolutionSequence } from '../gameplay/EvolutionSequence';
 
 declare const __APP_VERSION__: string;
 
@@ -28,6 +32,10 @@ declare const __APP_VERSION__: string;
  *              ↑                           │
  *              └───── (veil) main menu ────┘     restart: paused → (veil) → playing
  *
+ * Phase 3 gameplay: collect fruit → XP → evolve through six fruits (see gameplay/Evolution.ts).
+ * Collection, evolution, effects and HUD timers all run on game time inside `tick`, so pausing
+ * (which stops ticking) freezes them; `resetSession` resets every one of them.
+ *
  * There is one scene, one render loop and one set of UI screens for the whole session.
  * The menu is the live Fruit Paradise seen through `MenuShot`; Play blends that shot into
  * the gameplay `FollowCamera`. Screens are built once and only shown or hidden, so restarting
@@ -37,6 +45,11 @@ export type FlowState = 'loading' | 'menu' | 'starting' | 'playing' | 'paused' |
 
 const START_DURATION = 1.65;
 const easeInOutCubic = (t: number): number => (t < 0.5 ? 4 * t * t * t : 1 - (-2 * t + 2) ** 3 / 2);
+const easeOutBack = (t: number): number => {
+  const c1 = 1.70158;
+  const c3 = c1 + 1;
+  return 1 + c3 * (t - 1) ** 3 + c1 * (t - 1) ** 2;
+};
 
 export class Game {
   readonly settings = new SettingsStore();
@@ -51,8 +64,17 @@ export class Game {
   private readonly debug: boolean;
   private world!: FruitParadise;
   private sun!: SunRig;
-  private player!: CherryCharacter;
+  private readonly player = new PlayerAvatar();
   private controller!: CharacterController;
+  readonly progression = new Progression();
+  private collectibles!: Collectibles;
+  private effects!: Effects;
+  private readonly evolution = new EvolutionSequence();
+  private readonly tmpVec = new THREE.Vector3();
+  /** Debug/screenshot "photo mode": fixed camera position and target relative to the player. */
+  debugPhoto: { offset: THREE.Vector3; lookHeight: number; target?: THREE.Vector3 } | null = null;
+  /** Debug/test only: world-space movement intent (x, z) used instead of input while playing. */
+  debugIntent: { x: number; z: number } | null = null;
   private readonly timer = new THREE.Timer();
 
   // UI
@@ -156,10 +178,22 @@ export class Game {
     await this.world.build((f, label) => this.loading.setProgress(0.06 + f * 0.82, label), this.gfx.pixelRatio);
     this.scene.add(this.world.root);
 
-    this.loading.setProgress(0.9, 'Waking up Cherry');
-    this.player = new CherryCharacter();
+    this.loading.setProgress(0.84, 'Scattering fruit');
+    await new Promise((r) => requestAnimationFrame(r));
+    this.collectibles = new Collectibles(this.world.collisions, this.world.plan);
+    this.scene.add(this.collectibles.object);
+    const tier = this.quality.tier;
+    this.effects = new Effects(tier === 'low' ? 160 : tier === 'medium' ? 240 : 320);
+    this.effects.density = tier === 'low' ? 0.55 : tier === 'medium' ? 0.8 : 1;
+    this.effects.reduceMotion = this.settings.get().reduceMotion;
+    this.scene.add(this.effects.object);
+
+    this.loading.setProgress(0.86, 'Waking up the fruit friends');
+    await this.player.build((i, n) => this.loading.setProgress(0.86 + (i / n) * 0.08, 'Waking up the fruit friends'));
     this.scene.add(this.player.root);
-    this.controller = new CharacterController(this.world.collisions, CherryCharacter.collisionRadius);
+    this.controller = new CharacterController(this.world.collisions, STAGES[0].collisionRadius);
+    this.evolution.onSwap = (to) => this.onEvolutionSwap(to);
+    this.evolution.onEnd = () => this.onEvolutionEnd();
     this.resetSession('menu');
 
     this.gfx.setupPost(this.scene, this.cam.camera);
@@ -170,6 +204,14 @@ export class Game {
     await new Promise((r) => requestAnimationFrame(r));
     this.tick(1 / 60);
     await this.gfx.renderer.compileAsync(this.scene, this.cam.camera);
+    // Pre-compile the fruits that aren't on screen yet so evolving never hitches.
+    const staging = new THREE.Group();
+    const hidden = this.player.allRoots.filter((r) => !r.parent);
+    staging.add(...hidden);
+    staging.position.copy(this.controller.position);
+    staging.updateMatrixWorld(true);
+    await this.gfx.renderer.compileAsync(staging, this.cam.camera, this.scene);
+    staging.remove(...hidden);
     this.gfx.render(this.scene, this.cam.camera);
     this.loading.setProgress(1, 'Ready');
 
@@ -284,6 +326,16 @@ export class Game {
   private resetSession(mode: 'menu' | 'play'): void {
     const heading = mode === 'menu' ? 0 : Math.PI;
     this.controller.spawn(WORLD.start, heading);
+    // Progression, evolution, collectibles and effects all start fresh.
+    this.evolution.cancel();
+    this.progression.reset();
+    this.player.setStage(0);
+    this.applyStage(0, true);
+    this.controller.speedScale = 1;
+    this.collectibles.reset();
+    this.effects.clear();
+    this.hud.resetFeedback();
+    this.updateHud();
     this.player.resetPose();
     this.player.setViewerFocus(mode === 'menu');
     this.player.setEager(false);
@@ -320,6 +372,7 @@ export class Game {
     if (changed.includes('cameraDistance') || changed.length === 0) this.cam.distance = this.cam.preferredDistance;
     this.cam.lookAheadScale = s.reduceMotion ? 0.35 : 1;
     this.menuShot.calm = s.reduceMotion;
+    if (this.effects) this.effects.reduceMotion = s.reduceMotion;
     this.uiRoot.classList.toggle('reduce-motion', s.reduceMotion);
     this.audio.setVolumes(s.musicVolume / 100, s.sfxVolume / 100);
     if (changed.length) this.needsRender = true;
@@ -336,7 +389,9 @@ export class Game {
     this.cam.resize(w / h);
     this.viewOffsetActive = false; // re-applied with the new size on the next tick
     this.needsRender = true;
+    this.effects?.setViewport(this.gfx.renderer.getDrawingBufferSize(this.tmpSize).y, this.cam.camera.fov);
   }
+  private readonly tmpSize = new THREE.Vector2();
 
   private renderNow(): void {
     this.tick(0);
@@ -398,9 +453,15 @@ export class Game {
       if (this.startT >= START_DURATION) this.enterPlaying();
     }
 
+    // Evolution timeline (anticipation → swap → settle).
+    const evo = this.evolution.update(dt);
+    this.player.shake = evo.shake;
+    this.controller.speedScale = evo.speed;
+
+    const bot = playing ? this.debugIntent : null;
     this.controller.update(dt, {
-      x: r.x * move.x + f.x * move.y,
-      z: r.y * move.x + f.y * move.y,
+      x: bot ? bot.x : r.x * move.x + f.x * move.y,
+      z: bot ? bot.z : r.y * move.x + f.y * move.y,
       jump,
     });
     if (playing && this.input.hasMoved) this.hud.hideHints();
@@ -416,16 +477,150 @@ export class Game {
     const pos = this.controller.position;
     this.player.root.position.copy(pos);
     this.player.root.rotation.y = this.controller.heading;
+    if (evo.reveal >= 0) this.player.setReveal(easeOutBack(evo.reveal));
     this.player.update(dt, this.controller.anim);
     globalUniforms.uPlayerPos.value.copy(pos);
+
+    this.updateGameplay(dt, time, playing);
 
     this.world.update(dt, time, pos);
     this.cam.update(dt, pos, this.controller.velocity);
     this.applyCameraBlend(time);
+    if (this.debugPhoto) {
+      const c = this.cam.camera;
+      c.position.copy(pos).add(this.debugPhoto.offset);
+      if (this.debugPhoto.target) c.lookAt(this.debugPhoto.target);
+      else c.lookAt(pos.x, pos.y + this.debugPhoto.lookHeight, pos.z);
+    }
     this.cam.camera.updateMatrixWorld();
     globalUniforms.uCameraPos.value.copy(this.cam.camera.position);
-    globalUniforms.uPlayerView.value.set(pos.x, pos.y + 0.8, pos.z).applyMatrix4(this.cam.camera.matrixWorldInverse);
+    const scale = STAGES[this.player.stage].scale;
+    globalUniforms.uPlayerView.value.set(pos.x, pos.y + 0.8 * scale, pos.z).applyMatrix4(this.cam.camera.matrixWorldInverse);
     this.sun.follow(pos);
+  }
+
+  /* ================================================================== */
+  /* Collection & evolution                                              */
+  /* ================================================================== */
+
+  /** Collectibles, XP, evolution triggers and effects (runs every tick, on game time). */
+  private updateGameplay(dt: number, time: number, playing: boolean): void {
+    const pos = this.controller.position;
+    const stage = STAGES[this.player.stage];
+    const events = this.collectibles.update(dt, time, pos, stage.collectRadius, 1.3 * stage.scale, playing);
+    for (const ev of events) this.onCollect(ev.kind, ev.position);
+    if (events.length) this.updateHud();
+
+    // One evolution at a time; a pending one starts as soon as the previous finishes.
+    if (playing && !this.evolution.active && this.progression.pendingStage >= 0) {
+      this.evolution.start(this.progression.stage, this.progression.pendingStage, this.settings.get().reduceMotion);
+    }
+
+    const size = stage.scale;
+    const evo = this.evolution.frame;
+    if (this.evolution.active) {
+      this.effects.setGlow(pos, 0.75 * size, 1.45 * size, evo.glow * 0.8);
+      if (evo.charge > 0) this.effects.charge(pos, 0.7 * size, evo.charge, dt);
+    }
+    if (this.player.stage === MAX_STAGE && (playing || this.flow === 'starting')) this.effects.royalMotes(pos, 0.8 * size, dt);
+    this.collectibles.forEachGolden((p, lift) => this.effects.goldenGlint(p, lift));
+    this.effects.update(dt);
+    this.hud.update(dt);
+  }
+
+  private onCollect(kind: CollectibleKind, at: THREE.Vector3): void {
+    const xp = this.progression.add(kind);
+    const golden = kind === 'golden';
+    const cfg = COLLECTIBLES[kind];
+    this.effects.collect(at, cfg.color, golden);
+    if (golden) this.audio.playGame('golden');
+    else this.audio.collect(['cherry', 'strawberry', 'orange', 'mango', 'pineapple'].indexOf(kind));
+    this.player.cheer(golden ? 1.4 : 0.8);
+    // Floating "+XP" above the pickup, in screen space.
+    const v = this.tmpVec.copy(at).setY(at.y + 0.4).project(this.cam.camera);
+    if (v.z < 1) this.hud.floatXp(((v.x + 1) / 2) * window.innerWidth, ((1 - v.y) / 2) * window.innerHeight, xp, cfg.color, golden);
+  }
+
+  private onEvolutionSwap(to: number): void {
+    const king = to === MAX_STAGE;
+    this.progression.stage = to;
+    this.player.setStage(to, 0.55);
+    if (king) this.player.setReveal(0);
+    this.applyStage(to, false);
+    const st = STAGES[to];
+    const pos = this.controller.position;
+    this.effects.burst(pos, 0.7 * st.scale, st.color);
+    if (king) {
+      this.effects.confetti(pos, 0.9 * st.scale);
+      this.audio.playGame('royal');
+      this.hud.showRoyal();
+    } else {
+      this.audio.playGame('evolve');
+      this.hud.showEvolution(st.id, st.name, to, STAGES.length);
+    }
+    this.updateHud();
+  }
+
+  private onEvolutionEnd(): void {
+    this.controller.speedScale = 1;
+    this.player.shake = 0;
+    this.effects.setGlow(this.controller.position, 1, 1, 0);
+  }
+
+  /**
+   * Debug/test helper (only reachable through the `?debug` hook): jump straight to a stage, as
+   * if exactly enough XP had been collected, with or without the evolution animation.
+   */
+  debugSetStage(i: number, animate = false): void {
+    const to = Math.max(0, Math.min(MAX_STAGE, i));
+    this.progression.xp = STAGES[to].xp;
+    if (animate && to > this.progression.stage) {
+      this.progression.stage = to - 1;
+      this.player.setStage(to - 1);
+      this.applyStage(to - 1, true);
+      this.evolution.start(to - 1, to, this.settings.get().reduceMotion);
+    } else {
+      this.evolution.cancel();
+      this.progression.stage = to;
+      this.player.setStage(to);
+      this.applyStage(to, true);
+    }
+    this.updateHud();
+  }
+
+  /** Movement stats, collision radius and camera framing for a stage. */
+  private applyStage(i: number, instant: boolean): void {
+    const st = STAGES[i];
+    this.controller.setTuning({
+      maxSpeed: st.maxSpeed,
+      acceleration: st.acceleration,
+      deceleration: st.deceleration,
+      jumpSpeed: st.jumpSpeed,
+      turnRate: st.turnRate,
+    });
+    this.controller.radius = st.collisionRadius;
+    this.cam.setStageFraming(st.cameraZoom, st.cameraHeight, instant);
+  }
+
+  private updateHud(): void {
+    const p = this.progression;
+    const st = STAGES[p.stage];
+    const next = STAGES[p.stage + 1];
+    const bar = p.bar;
+    this.hud.setProgress({
+      fruit: st.id,
+      name: st.name,
+      stage: p.stage,
+      stages: STAGES.length,
+      xp: p.xp,
+      from: bar.from,
+      to: bar.to,
+      fraction: bar.fraction,
+      max: bar.max,
+      next: next?.id ?? null,
+      nextName: next?.name ?? '',
+      collected: p.collected,
+    });
   }
 
   /** Blend the menu hero shot into the follow camera (position, aim and view offset). */

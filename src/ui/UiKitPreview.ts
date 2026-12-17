@@ -12,7 +12,7 @@ export function openUiKitPreview(host: HTMLElement): void {
   modal.onDismiss = () => modal.close();
 
   const xp = new XpBar();
-  xp.set(3, 0.62, '62 / 100');
+  xp.set(3, 0.62, '62 / 125 XP', 'mango', 'Mango');
   const timer = new MatchTimer();
   timer.set(154);
   const urgent = new MatchTimer();
@@ -41,8 +41,8 @@ export function openUiKitPreview(host: HTMLElement): void {
       iconButton({ icon: 'pause', variant: 'cream', ariaLabel: 'Pause' }),
       iconButton({ icon: 'close', variant: 'red', size: 'sm', ariaLabel: 'Close' }),
     ),
-    row('Coins · Fruit', new CoinCounter(1250).el, new FruitBadge('Cherry').el),
-    row('XP bar (later)', xp.el),
+    row('Coins · Fruit', new CoinCounter(1250).el, new FruitBadge('cherry', 'Cherry').el),
+    row('XP bar', xp.el),
     row('Match timer (later)', timer.el, urgent.el),
     row('Leaderboard (later)', board.el),
     row('Ability (later)', h('div', 'uikit__ability', ability.el)),

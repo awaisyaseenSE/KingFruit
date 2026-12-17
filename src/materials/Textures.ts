@@ -7,7 +7,7 @@ import { fbm2, fbm3, noise2, noise3 } from '../utils/noise';
  * so the project ships zero third-party image assets (see ASSET_LICENSES.md).
  */
 
-function canvas(w: number, h: number): [HTMLCanvasElement, CanvasRenderingContext2D] {
+export function canvas(w: number, h: number): [HTMLCanvasElement, CanvasRenderingContext2D] {
   const c = document.createElement('canvas');
   c.width = w;
   c.height = h;
@@ -15,7 +15,7 @@ function canvas(w: number, h: number): [HTMLCanvasElement, CanvasRenderingContex
   return [c, ctx];
 }
 
-function toTexture(c: HTMLCanvasElement, srgb = true, repeat = false): THREE.CanvasTexture {
+export function toTexture(c: HTMLCanvasElement, srgb = true, repeat = false): THREE.CanvasTexture {
   const t = new THREE.CanvasTexture(c);
   t.colorSpace = srgb ? THREE.SRGBColorSpace : THREE.NoColorSpace;
   t.anisotropy = 8;
@@ -25,7 +25,7 @@ function toTexture(c: HTMLCanvasElement, srgb = true, repeat = false): THREE.Can
 }
 
 const cache = new Map<string, THREE.Texture>();
-function cached<T extends THREE.Texture>(key: string, make: () => T): T {
+export function cached<T extends THREE.Texture>(key: string, make: () => T): T {
   if (!cache.has(key)) cache.set(key, make());
   return cache.get(key) as T;
 }

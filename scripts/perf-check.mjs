@@ -14,6 +14,7 @@ const argv = process.argv.slice(2);
 const BASE = argv.find((a) => a.startsWith('http')) ?? 'http://localhost:5173/';
 const QUALITY = argv.includes('--quality') ? argv[argv.indexOf('--quality') + 1] : 'medium';
 const MOBILE = argv.includes('--mobile');
+const KING = argv.includes('--king');
 const browser = await chromium.launch({ channel: 'chrome', headless: true, args: ['--use-angle=metal', '--enable-gpu'] });
 const context = await browser.newContext(
   MOBILE
@@ -22,9 +23,11 @@ const context = await browser.newContext(
 );
 const page = await context.newPage();
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+const tLoad = Date.now();
 await page.goto(`${BASE}?debug&quality=${QUALITY}`);
 await page.waitForFunction(() => window.__kf?.game, null, { timeout: 90000 });
 await page.waitForFunction(() => /is-(menu|playing)/.test(document.getElementById('ui-root').className), null, { timeout: 90000 });
+const loadMs = Date.now() - tLoad;
 
 /** Sample frame times with rAF and read the renderer counters for the last frame. */
 const sample = (ms = 3000) =>
@@ -64,6 +67,7 @@ if (isMenu) {
   await page.waitForSelector('#ui-root.is-playing', { state: 'attached', timeout: 10000 });
 }
 await sleep(800);
+if (KING) await page.evaluate(() => window.__kf.game.debugSetStage?.(5));
 
 const spots = {
   'phase1-spawn': { x: 0.5, z: 30, yaw: 0 },
@@ -93,5 +97,11 @@ if (isMenu) {
   results.paused = { renderCallsIn2s: f1 - f0 };
 }
 
-console.log(JSON.stringify({ url: BASE, quality: QUALITY, mobile: MOBILE, results }, null, 1));
+const cdp = await context.newCDPSession(page);
+await cdp.send('HeapProfiler.collectGarbage');
+const memory = await page.evaluate(() => {
+  const r = window.__kf.game.gfx.renderer.info;
+  return { geometries: r.memory.geometries, textures: r.memory.textures, programs: r.programs.length, heapMB: +(performance.memory.usedJSHeapSize / 1048576).toFixed(1) };
+});
+console.log(JSON.stringify({ url: BASE, quality: QUALITY, mobile: MOBILE, king: KING, loadMs, memory, results }));
 await browser.close();

@@ -1,6 +1,6 @@
 # King Fruit: Crown Rush — Game Design
 
-> Status: **living document.** Phase 1 and 2 sections describe what is built. Sections marked
+> Status: **living document.** Phase 1–3 sections describe what is built. Sections marked
 > *(proposal)* are design intent for later phases and need owner approval before implementation.
 
 ## 1. Pitch
@@ -49,7 +49,53 @@ loading ──► main menu ──Play──► (camera flight) ──► playin
 | Settings | Graphics (Auto/Low/Medium/High; a different tier applies after a reload because it sets the world's density), look sensitivity, camera distance, invert vertical look, reduce motion, music volume (no music yet), sound effects volume (procedural UI sounds). Saved in LocalStorage. |
 | Coins | Balance display, 0 until coins can be earned in a later phase. |
 
-## 3. Core loop *(proposal)*
+## 2c. Phase 3 scope (built): fruit collection and evolution
+
+**Loop:** explore Fruit Paradise → collect fruit (real movement, pickup radius around the player)
+→ gain XP → evolve one stage at a time through six fruits → become King Watermelon, then keep
+exploring. All numbers live in `src/gameplay/Evolution.ts`.
+
+| Stage | Fruit | XP to reach | Scale | Max speed (m/s) | Collision r (m) | Pickup r (m) | Camera |
+| --- | --- | --- | --- | --- | --- | --- | --- |
+| 1 | Cherry | 0 | 1.00 | 6.20 | 0.45 | 1.05 | ×1.00 |
+| 2 | Strawberry | 50 | 1.12 | 6.45 | 0.50 | 1.20 | ×1.07 |
+| 3 | Orange | 125 | 1.24 | 6.70 | 0.56 | 1.35 | ×1.14 |
+| 4 | Mango | 250 | 1.36 | 6.95 | 0.61 | 1.50 | ×1.21 |
+| 5 | Pineapple | 450 | 1.50 | 7.20 | 0.67 | 1.65 | ×1.29 |
+| 6 | King Watermelon | 750 | 1.72 | 7.45 | 0.77 | 1.90 | ×1.40 |
+
+Bigger fruits are a little faster and jump a little higher (they feel more powerful), accelerate a
+touch more gently, turn a little slower, take longer strides, and the camera pulls back and up.
+
+| Collectible | XP | Spawn weight |
+| --- | --- | --- |
+| Cherry | 5 | 30 |
+| Strawberry | 8 | 24 |
+| Orange | 12 | 18 |
+| Mango | 16 | 13 |
+| Pineapple | 22 | 9 |
+| Golden fruit (rare) | 40 | 6% of spawns, at most one on the map |
+
+- **40 fruits** are on the map at any time (the same on every quality tier, so balance never
+  depends on the device). A collected fruit pops, and 4–8 s later reappears on another validated
+  spawn point at least 9 m from the player.
+- **Spawn points** (360, computed once at load) are checked against the same collision data the
+  player uses: no trees, rocks, bushes or props, no water except the bridge deck, inside the play
+  boundary, clear of the crown cushion.
+- **Pacing (measured):** a bot that walks straight to the nearest fruit reached King Watermelon in
+  about 2–2.5 minutes (two runs: 119 s and 151 s; Strawberry after 9–12 s). Players who explore
+  will take longer (estimate 3–5 minutes). Thresholds are the initial values from the brief; only
+  the fruit density and golden-fruit value were tuned.
+- **Evolution:** about 1.3 s (King 2.2 s): anticipation (the fruit squashes, wobbles and glows
+  while sparkles spiral in), pop into the next fruit with a sparkle burst, then a short settle. The
+  player keeps control throughout (movement is slowed only during the 0.6 s anticipation). Reduce
+  Motion shortens it (0.7 s, King 1.15 s) with no shake and fewer particles. The King's version
+  adds the crown drop, the cape unfurling, a fanfare, confetti and the "KING FRUIT!" celebration.
+- **Session:** Play and Restart start fresh (XP, stage, collectibles in their deterministic starting
+  layout, counters); Main Menu also restores the cherry mascot. Pause freezes collectibles,
+  evolution, effects and HUD timers.
+
+## 3. Core loop *(proposal for later phases)*
 
 1. **Spawn** as a Cherry at a random path entrance.
 2. **Collect** fruit juice drops scattered around the map. Filling the juice meter **evolves** you
@@ -61,7 +107,7 @@ loading ──► main menu ──Play──► (camera flight) ──► playin
 5. **Win**: highest crown time at the end of the match. Reaching King Watermelon grants a crown-time
    multiplier.
 
-## 4. Evolution chain *(proposal)*
+## 4. Evolution chain *(original proposal; Phase 3 implemented the chain itself, see §2c for the real numbers; the specials below are still proposals)*
 
 | Stage | Fruit | Size | Speed | Special |
 | --- | --- | --- | --- | --- |

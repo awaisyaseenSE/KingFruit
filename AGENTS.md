@@ -24,7 +24,9 @@ npm run typecheck                # tsc --noEmit
 npm run build                    # typecheck + production bundle (dist/)
 npm run shots                    # gameplay screenshots (needs dev server); --only a,b  --quality low  --no-mobile
 npm run shots:ui                 # UI screenshots on 6 devices -> screenshots/phase-2/; --only desktop,phone-portrait
-npm test                         # physics + touch + UI checks (needs dev server)
+npm test                         # physics + touch + UI + gameplay checks (needs dev server)
+npm run shots:p3                 # Phase 3 screenshots (stages, collectibles, effects, royal evolution)
+npm run balance                  # real-time pacing bot
 node scripts/perf-check.mjs      # draw calls / triangles / frame times (menu, gameplay, paused)
 ```
 
@@ -45,8 +47,13 @@ Game (core/Game.ts)       flow state machine: loading → menu → starting → 
  │   ├─ WorldLayout   *single source of truth*: paths, pond SDF, bridge, platform, ground height
  │   ├─ Placement     deterministic scatter plan (trees, bushes, rocks, flower patches)
  │   └─ builders      Terrain, Paths, Trees, Flora, Rocks, Pond, Bridge, RoyalPlatform, Sky, Ambient
- ├─ CherryCharacter   visual rig + procedural animation (reads CherryAnimInput)
- ├─ CharacterController  kinematic motor: input → velocity → collisions → ground height
+ ├─ PlayerAvatar      the six FruitCharacters (built at load); only the active one is in the scene
+ │   └─ FruitCharacter  shared rig + procedural animation, driven by a FruitDesign (characters/fruits.ts)
+ ├─ CharacterController  kinematic motor: input → velocity → collisions → ground height (per-stage tuning)
+ ├─ Progression / STAGES / COLLECTIBLES (gameplay/Evolution.ts)  all balance numbers in one place
+ ├─ Collectibles      instanced fruit, validated spawn points, respawn loop
+ ├─ EvolutionSequence anticipation → swap → settle, on game time
+ ├─ Effects           pooled particles (2 draw calls), glow orb, ground ring
  ├─ FollowCamera      third-person camera
  ├─ Input             keyboard, pointer orbit, VirtualJoystick, hop button
  └─ Hud               DOM overlay
@@ -79,23 +86,33 @@ Key conventions:
 - **UI style.** Use the tokens in `styles/tokens.css` and the `button()` / `Modal` helpers. No
   `backdrop-filter`. Animate only `transform`/`opacity`, and never inside the filtered logo SVG.
   Don't show numbers for systems that don't exist yet; mark future features "coming soon".
+- **Gameplay runs on game time.** Collectibles, evolutions, effects and HUD feedback timers advance
+  inside `Game.tick`, so pause freezes them; `resetSession` resets every gameplay system. Don't use
+  `setTimeout` for gameplay timing.
+- **Balance lives in `gameplay/Evolution.ts`.** Spawn counts must not depend on the quality tier.
 - **Framerate independence.** Use `damp`, `dampAngle` and `stepSpring` from `utils/math.ts`; never
   per-frame lerp constants.
 
-## Adding a new fruit character (Phase 3+)
+## Adding or changing a fruit character
 
-1. Write a `surface(dir, out)` function describing the fruit shape (see `cherrySurface`).
-2. Create a skin texture in `materials/Textures.ts` and a `MeshPhysicalMaterial` with clearcoat and
-   `applyRimLight`.
-3. Reuse `CartoonEye`, `CartoonMouth`, `createBlush`, `createBrow`; position them with `dirFromAngles`.
-4. Reuse the animation logic from `CherryCharacter.update`. Factor it into a shared base class
-   when the second fruit is added.
-5. Add closeup scenarios to `scripts/screenshot.mjs` and review the renders.
+1. Add a surface function to `SURFACES` in `characters/fruits.ts` (unit direction → body point,
+   authored at about the cherry's size; the stage scale grows it).
+2. Paint its skin in `materials/FruitTextures.ts` (seam at the back, front at u = 0.5).
+3. Write a `xxxDesign()` returning a `FruitDesign`: skin mesh, colours, face placement (yaw/pitch
+   angles), arms, feet, contact shadow, `top` accessory (gets the spring wobble), optional
+   `extras`, `animate` and `reveal` hooks. Eyes, brows, blush, mouth, limbs and the whole
+   animation set come from `FruitCharacter`.
+4. Register it in `DESIGN_BUILDERS` and `STAGES` (gameplay/Evolution.ts); add a portrait to
+   `ui/art/FruitPortraits.ts` and a miniature in `gameplay/Collectibles.ts` if it is collectible.
+5. Check it with `npm run shots:p3` (front close-up, gameplay camera from behind and above, HUD
+   portrait). Tops that matter must rise above the shoulder line.
+6. Don't change `cherryDesign()` values: Phase 3 verified (geometry and material fingerprints
+   against the Phase 2 build) that the cherry is identical to the approved Phase 1/2 hero.
 
 ## Definition of done (any visual or gameplay task)
 
 - `npm run build` passes with no TypeScript errors.
-- `npm test` passes (physics 11/11, touch 5/5, UI 40/40), or the checks are updated with the new expectations.
+- `npm test` passes (physics 11/11, touch 7/7, UI 40/40, gameplay 21/21), or the checks are updated with the new expectations.
 - Screenshots reviewed at desktop and mobile sizes (`npm run shots`, `npm run shots:ui`); no console
   errors in `screenshots/**/*-console.log`.
 - PROJECT_STATUS.md updated.
