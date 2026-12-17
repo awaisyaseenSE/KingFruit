@@ -6,6 +6,8 @@
  *
  * The bot is a stand-in for "steady active play"; real players wander and explore more, and
  * a skilled player chains pickups better. Treat the result as a pacing estimate.
+ * Phase 4: runs solo (`bots=0`) so it keeps measuring pure collection pacing; competitive match
+ * pacing (with opponents, absorption and the crown) is measured by `match-sim.mjs`.
  *
  *   npm run dev   # in another terminal
  *   node scripts/balance-check.mjs [url] [--runs 2]
@@ -20,10 +22,10 @@ const all = [];
 
 for (let run = 0; run < RUNS; run++) {
   const page = await browser.newPage({ viewport: { width: 960, height: 540 } });
-  await page.goto(`${BASE}?debug&quality=low`);
+  await page.goto(`${BASE}?debug&quality=low&bots=0`);
   await page.waitForSelector('#ui-root.is-menu', { state: 'attached', timeout: 90000 });
   await page.click('.menu__play');
-  await page.waitForSelector('#ui-root.is-playing', { state: 'attached' });
+  await page.waitForSelector('#ui-root.is-playing', { state: 'attached', timeout: 15000 });
 
   const result = await page.evaluate(
     (seed) =>

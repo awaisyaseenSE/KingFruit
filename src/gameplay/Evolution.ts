@@ -114,6 +114,22 @@ export class Progression {
     return xp;
   }
 
+  /** Add XP from any source (fruit already goes through `add`). */
+  gain(xp: number): void {
+    this.xp += Math.max(0, Math.round(xp));
+  }
+
+  /**
+   * Absorption penalty: lose `fraction` of the XP earned inside the current stage. The stage
+   * itself is never lost (no de-evolution). Returns the XP lost.
+   */
+  lose(fraction: number): number {
+    const floor = STAGES[this.stage].xp;
+    const lost = Math.floor(Math.max(0, this.xp - floor) * fraction);
+    this.xp -= lost;
+    return lost;
+  }
+
   /** The stage the current XP earns. */
   get targetStage(): number {
     return stageForXp(this.xp);

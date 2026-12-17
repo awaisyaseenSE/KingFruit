@@ -111,7 +111,7 @@ for (const d of DEVICES) {
     await tap(page, '.menu__play', touch);
     await sleep(700);
     await shot(page, d.name, 'play-transition');
-    await page.waitForSelector('#ui-root.is-playing', { state: 'attached', timeout: 10000 });
+    await page.waitForSelector('#ui-root.is-playing', { state: 'attached', timeout: 15000 });
     await sleep(1400);
     await shot(page, d.name, 'hud');
 

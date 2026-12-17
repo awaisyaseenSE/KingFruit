@@ -2,9 +2,13 @@
 /**
  * Render-cost measurement: draw calls, triangles and frame times at fixed camera spots, plus the
  * main menu (when present) and the paused state. Works against Phase 1 builds too (they start
- * straight in gameplay), so the two can be compared.
+ * straight in gameplay), so the two can be compared. On Phase 4+ builds it also measures the
+ * crowded worst case: every opponent close to the camera, with five Kings at the Royal Platform.
  *
- *   node scripts/perf-check.mjs [url] [--quality medium] [--mobile]
+ *   node scripts/perf-check.mjs [url] [--quality medium] [--mobile] [--king] [--uncapped]
+ *
+ * --uncapped turns off vsync and Chrome's frame-rate limit, so frame times show the real cost on
+ * this machine instead of a flat 16.7 ms (useful to compare builds; still not a phone figure).
  *
  * Note: frame times measure this machine's GPU only; they say nothing about phones.
  */
@@ -15,7 +19,12 @@ const BASE = argv.find((a) => a.startsWith('http')) ?? 'http://localhost:5173/';
 const QUALITY = argv.includes('--quality') ? argv[argv.indexOf('--quality') + 1] : 'medium';
 const MOBILE = argv.includes('--mobile');
 const KING = argv.includes('--king');
-const browser = await chromium.launch({ channel: 'chrome', headless: true, args: ['--use-angle=metal', '--enable-gpu'] });
+const UNCAPPED = argv.includes('--uncapped');
+const browser = await chromium.launch({
+  channel: 'chrome',
+  headless: true,
+  args: ['--use-angle=metal', '--enable-gpu', ...(UNCAPPED ? ['--disable-gpu-vsync', '--disable-frame-rate-limit'] : [])],
+});
 const context = await browser.newContext(
   MOBILE
     ? { viewport: { width: 390, height: 844 }, deviceScaleFactor: 2, isMobile: true, hasTouch: true }
@@ -64,7 +73,8 @@ if (isMenu) {
   await sleep(1500);
   results.menu = await sample();
   await page.evaluate(() => document.querySelector('.menu__play').click());
-  await page.waitForSelector('#ui-root.is-playing', { state: 'attached', timeout: 10000 });
+  // Phase 4 adds a 3-2-1 countdown before play.
+  await page.waitForSelector('#ui-root.is-playing', { state: 'attached', timeout: 15000 });
 }
 await sleep(800);
 if (KING) await page.evaluate(() => window.__kf.game.debugSetStage?.(5));
@@ -88,6 +98,35 @@ for (const [name, s] of Object.entries(spots)) {
   results[name] = await sample(2500);
 }
 
+// Phase 4+: crowded worst case — five Kings contesting the platform, all other bots close by.
+const hasMatch = await page.evaluate(() => !!window.__kf.game.match);
+if (hasMatch) {
+  const crowd = await page.evaluate(() => {
+    const g = window.__kf.game;
+    const m = g.match;
+    g.controller.spawn({ x: 0, y: 0, z: 9 }, Math.PI);
+    g.cam.yaw = 0;
+    g.cam.pitch = 0.44;
+    g.cam.distance = 9.5;
+    g.cam.initialised = false;
+    const bots = m.active.filter((p) => !p.isPlayer);
+    bots.forEach((p, i) => {
+      const king = i < 5;
+      if (king) {
+        p.progression.xp = 750;
+        p.progression.stage = 5;
+        m.applyStage(p);
+      }
+      const a = (i / bots.length) * Math.PI * 2;
+      const r = king ? 4 : 7;
+      g.debugPlaceBot(p.id, Math.cos(a) * r, 2 + Math.sin(a) * r, 0, false);
+    });
+    return bots.length;
+  });
+  await sleep(1500);
+  results['crowd-5-kings'] = { bots: crowd, ...(await sample(3000)), lod: await page.evaluate(() => window.__kf.game.botVisuals.stats()) };
+}
+
 if (isMenu) {
   await page.keyboard.press('Escape');
   await sleep(500);
@@ -103,5 +142,5 @@ const memory = await page.evaluate(() => {
   const r = window.__kf.game.gfx.renderer.info;
   return { geometries: r.memory.geometries, textures: r.memory.textures, programs: r.programs.length, heapMB: +(performance.memory.usedJSHeapSize / 1048576).toFixed(1) };
 });
-console.log(JSON.stringify({ url: BASE, quality: QUALITY, mobile: MOBILE, king: KING, loadMs, memory, results }));
+console.log(JSON.stringify({ url: BASE, quality: QUALITY, mobile: MOBILE, king: KING, uncapped: UNCAPPED, loadMs, memory, results }));
 await browser.close();

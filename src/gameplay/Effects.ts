@@ -552,6 +552,134 @@ export class Effects {
     }
   }
 
+  /* ------------------------------------------------------------------ */
+  /* Phase 4: absorption, shields, power-up trails                        */
+  /* ------------------------------------------------------------------ */
+
+  private readonly shields = new Map<number, THREE.Mesh>();
+  private shieldGeo: THREE.SphereGeometry | null = null;
+  private trailAccum = new Map<number, number>();
+
+  /** Playful "gulp": the absorbed fruit bursts into juice and stars, with a ground ring. */
+  absorbBurst(p: THREE.Vector3, color: string, radius: number): void {
+    this.c.set(color);
+    const juice = this.n(22);
+    for (let i = 0; i < juice; i++) {
+      const a = Math.random() * Math.PI * 2;
+      const sp = 2.2 + Math.random() * 3;
+      this.normal.emit({
+        x: p.x,
+        y: p.y + radius * 0.8,
+        z: p.z,
+        vx: Math.cos(a) * sp,
+        vy: 3 + Math.random() * 3.5,
+        vz: Math.sin(a) * sp,
+        color: this.c,
+        size: 0.2 + Math.random() * 0.14,
+        sizeEnd: 0.05,
+        life: 0.6 + Math.random() * 0.35,
+        gravity: 12,
+        drag: 1,
+        frame: FRAME.droplet,
+      });
+    }
+    const sparks = this.n(14);
+    for (let i = 0; i < sparks; i++) {
+      const a = Math.random() * Math.PI * 2;
+      this.c.set(i % 2 ? '#fff4d6' : '#ffd76a');
+      this.additive.emit({
+        x: p.x,
+        y: p.y + radius,
+        z: p.z,
+        vx: Math.cos(a) * 2.5,
+        vy: 1.5 + Math.random() * 2,
+        vz: Math.sin(a) * 2.5,
+        color: this.c,
+        size: 0.26,
+        sizeEnd: 0.02,
+        life: 0.6,
+        drag: 2,
+        frame: FRAME.star,
+        spin: 6,
+      });
+    }
+    this.ringT = 0;
+    this.ring.position.set(p.x, p.y + 0.05, p.z);
+    this.ringRadius = radius * 0.7;
+  }
+
+  /**
+   * Bubble around a participant: gold for Golden Shield, pale and blinking for spawn
+   * protection; `null` hides it. Meshes are pooled per participant id.
+   */
+  setShield(id: number, pos: THREE.Vector3, radius: number, height: number, mode: 'shield' | 'protect' | null, time: number): void {
+    let m = this.shields.get(id);
+    if (!mode) {
+      if (m) m.visible = false;
+      return;
+    }
+    if (!m) {
+      this.shieldGeo ??= new THREE.SphereGeometry(1, 28, 18);
+      m = new THREE.Mesh(
+        this.shieldGeo,
+        new THREE.ShaderMaterial({
+          transparent: true,
+          depthWrite: false,
+          blending: THREE.AdditiveBlending,
+          uniforms: { uColor: { value: new THREE.Color() }, uA: { value: 1 } },
+          vertexShader: /* glsl */ `
+            varying vec3 vN; varying vec3 vV;
+            void main() {
+              vec4 wp = modelMatrix * vec4(position, 1.0);
+              vN = normalize(mat3(modelMatrix) * normal);
+              vV = normalize(cameraPosition - wp.xyz);
+              gl_Position = projectionMatrix * viewMatrix * wp;
+            }`,
+          fragmentShader: /* glsl */ `
+            uniform vec3 uColor; uniform float uA;
+            varying vec3 vN; varying vec3 vV;
+            void main() {
+              float rim = pow(1.0 - abs(dot(normalize(vN), normalize(vV))), 2.4);
+              gl_FragColor = vec4(uColor, (0.05 + rim * 0.6) * uA);
+            }`,
+        }),
+      );
+      m.renderOrder = 6;
+      this.shields.set(id, m);
+      this.object.add(m);
+    }
+    const mat = m.material as THREE.ShaderMaterial;
+    mat.uniforms.uColor.value.set(mode === 'shield' ? '#ffcf4d' : '#e8f6ff');
+    mat.uniforms.uA.value = mode === 'shield' ? 0.9 + Math.sin(time * 5) * 0.1 : 0.45 + Math.sin(time * 12) * 0.25;
+    m.visible = true;
+    m.position.set(pos.x, pos.y + height * 0.5, pos.z);
+    m.scale.set(radius * 1.25, height * 0.62, radius * 1.25);
+  }
+
+  /** Speed Boost trail / Double XP motes while those power-ups are active. */
+  powerTrail(id: number, pos: THREE.Vector3, height: number, kind: 'speed' | 'double', moving: boolean, dt: number): void {
+    const acc = (this.trailAccum.get(id) ?? 0) + dt * (kind === 'speed' ? (moving ? 26 : 4) : 7) * this.density;
+    let left = acc;
+    while (left >= 1) {
+      left -= 1;
+      if (kind === 'speed') {
+        this.c.set(Math.random() < 0.6 ? '#7ee8fa' : '#fff4d6');
+        this.additive.emit({ x: pos.x + (Math.random() - 0.5) * 0.4, y: pos.y + 0.15 + Math.random() * 0.4, z: pos.z + (Math.random() - 0.5) * 0.4, vx: 0, vy: 0.4, vz: 0, color: this.c, size: 0.16, sizeEnd: 0, life: 0.45, frame: FRAME.glow });
+      } else {
+        const a = Math.random() * Math.PI * 2;
+        this.c.set(Math.random() < 0.7 ? '#c79bff' : '#ffe27a');
+        this.additive.emit({ x: pos.x + Math.cos(a) * 0.5, y: pos.y + height + Math.random() * 0.3, z: pos.z + Math.sin(a) * 0.5, vx: 0, vy: 0.5, vz: 0, color: this.c, size: 0.2, sizeEnd: 0, life: 0.8, frame: FRAME.star, spin: 3 });
+      }
+    }
+    this.trailAccum.set(id, left);
+  }
+
+  /** Hide every per-participant bubble (session reset). */
+  clearShields(): void {
+    for (const m of this.shields.values()) m.visible = false;
+    this.trailAccum.clear();
+  }
+
   update(dt: number): void {
     this.normal.update(dt);
     this.additive.update(dt);

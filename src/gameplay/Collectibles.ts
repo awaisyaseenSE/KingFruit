@@ -11,6 +11,9 @@ import { PATH_CURVES, WORLD, groundHeight, isOnBridge, pondSDF } from '../world/
 import { mergeGeometries, taperedTube } from '../utils/geometry';
 import { Rng } from '../utils/random';
 import { COLLECTIBLES, COLLECTIBLE_KINDS, SPAWN_RULES, type CollectibleKind } from './Evolution';
+import { POWERUP_RULES } from './MatchConfig';
+
+const POWERUP_MAGNET_SPEED = POWERUP_RULES.magnetSpeed;
 
 /**
  * Collectible fruits scattered around Fruit Paradise.
@@ -30,9 +33,33 @@ export interface CollectEvent {
   kind: CollectibleKind;
   xp: number;
   position: THREE.Vector3;
+  /** Participant id of whoever picked it up. */
+  collector: number;
 }
 
-type SlotState = 'active' | 'popping' | 'waiting';
+/** Anyone who can pick fruit up (the player and every bot), refreshed each frame. */
+export interface Collector {
+  id: number;
+  x: number;
+  y: number;
+  z: number;
+  /** Horizontal pickup radius (m). */
+  radius: number;
+  /** Body height for the vertical check (m). */
+  height: number;
+  /** Fruit Magnet pull radius (0 = no magnet). */
+  magnet: number;
+}
+
+/** Lightweight read-only view of an active fruit for AI queries. */
+export interface FruitInfo {
+  slot: number;
+  kind: CollectibleKind;
+  x: number;
+  z: number;
+}
+
+type SlotState = 'active' | 'popping' | 'waiting' | 'off';
 
 interface Slot {
   kind: CollectibleKind;
@@ -46,6 +73,8 @@ interface Slot {
   /** Appear animation 0..1 (1 = fully grown). */
   grow: number;
   pos: THREE.Vector3;
+  /** Collector the fruit is popping toward. */
+  by: number;
 }
 
 /* ------------------------------------------------------------------ */
@@ -229,11 +258,17 @@ export class Collectibles {
   private readonly c = new THREE.Color();
   private readonly lift: Record<CollectibleKind, number> = { cherry: 0.42, strawberry: 0.42, orange: 0.42, mango: 0.44, pineapple: 0.46, golden: 0.5 };
 
-  constructor(collisions: CollisionWorld, plan: WorldPlan) {
+  /** Slots used in the current match (the rest stay switched off). */
+  private slotCount = SPAWN_RULES.activeCount;
+  /** 8 m spatial grid of active fruit, rebuilt every frame (AI queries). */
+  private readonly grid = new Map<number, number[]>();
+  private static readonly CELL = 8;
+
+  constructor(collisions: CollisionWorld, plan: WorldPlan, capacity = SPAWN_RULES.activeCount) {
     this.object.name = 'Collectibles';
     this.buildSpawnPoints(collisions, plan);
 
-    const cap = SPAWN_RULES.activeCount;
+    const cap = Math.max(capacity, SPAWN_RULES.activeCount);
     for (const kind of COLLECTIBLE_KINDS) {
       const model = buildKind(kind);
       // Capacity = every slot, so no arrangement can overflow the instance buffer (only the
@@ -269,7 +304,7 @@ export class Collectibles {
     }
 
     for (let i = 0; i < cap; i++) {
-      this.slots.push({ kind: 'cherry', point: -1, state: 'waiting', t: 0, wait: 0, phase: i * 1.7, grow: 1, pos: new THREE.Vector3() });
+      this.slots.push({ kind: 'cherry', point: -1, state: 'off', t: 0, wait: 0, phase: i * 1.7, grow: 1, pos: new THREE.Vector3(), by: -1 });
     }
     this.reset();
   }
@@ -313,18 +348,24 @@ export class Collectibles {
 
   /* ---------------- Session ---------------- */
 
-  /** Deterministic fresh layout (Play / Restart / Main Menu). */
-  reset(): void {
-    this.rng = new Rng(4242);
+  /**
+   * Deterministic fresh layout (Play / Restart / Main Menu). `count` fruit slots are used this
+   * session (more competitors → more fruit); `seed` varies the layout between matches.
+   */
+  reset(count = this.slotCount, seed = 4242): void {
+    this.slotCount = Math.min(count, this.slots.length);
+    this.rng = new Rng(seed);
     this.occupied.clear();
     // Clear every slot first so the spacing checks below never see the previous session.
     for (const slot of this.slots) {
       slot.point = -1;
-      slot.state = 'waiting';
+      slot.state = 'off';
+      slot.by = -1;
     }
     let golden = 0;
     const start = WORLD.start;
-    for (const slot of this.slots) {
+    for (let i = 0; i < this.slotCount; i++) {
+      const slot = this.slots[i];
       const kind = this.pickKind(golden);
       if (kind === 'golden') golden++;
       slot.kind = kind;
@@ -334,6 +375,7 @@ export class Collectibles {
       slot.t = 0;
       slot.grow = 1;
     }
+    this.rebuildGrid();
   }
 
   private pickKind(goldenActive: number): CollectibleKind {
@@ -357,7 +399,7 @@ export class Collectibles {
       if (Math.hypot(p.x - avoid.x, p.z - avoid.z) < avoidDist) continue;
       let crowded = false;
       for (const s of this.slots) {
-        if (s.point < 0 || s.state === 'waiting') continue;
+        if (s.point < 0 || s.state === 'waiting' || s.state === 'off') continue;
         const o = this.points[s.point];
         if (Math.hypot(o.x - p.x, o.z - p.z) < SPAWN_RULES.minSpacing) {
           crowded = true;
@@ -381,36 +423,69 @@ export class Collectibles {
   /* ---------------- Frame update ---------------- */
 
   /**
-   * Animate fruit and (when `canCollect`) detect pickups within `radius` of the player.
+   * Animate fruit, pull fruit toward magnets and (when `canCollect`) detect pickups by any
+   * collector. Fruit respawn away from `player` so they never pop in under the camera.
    * Returns this frame's collection events (the array is reused; consume it immediately).
    */
-  update(dt: number, time: number, player: THREE.Vector3, radius: number, height: number, canCollect: boolean): CollectEvent[] {
+  update(dt: number, time: number, collectors: readonly Collector[], player: THREE.Vector3, canCollect: boolean): CollectEvent[] {
     this.events.length = 0;
     let golden = 0;
-    for (const s of this.slots) if (s.kind === 'golden' && s.state !== 'waiting') golden++;
+    for (const s of this.slots) if (s.kind === 'golden' && (s.state === 'active' || s.state === 'popping')) golden++;
 
     for (const s of this.slots) {
+      if (s.state === 'off') continue;
       s.t += dt;
       if (s.state === 'active') {
         s.grow = Math.min(1, s.grow + dt / 0.45);
-        if (canCollect && s.grow > 0.5) {
-          const dx = s.pos.x - player.x;
-          const dz = s.pos.z - player.z;
-          const dy = s.pos.y + this.lift[s.kind] - player.y;
-          if (dx * dx + dz * dz < radius * radius && dy > -0.6 && dy < height + 0.6) {
-            s.state = 'popping';
-            s.t = 0;
-            this.events.push({
-              kind: s.kind,
-              xp: COLLECTIBLES[s.kind].xp,
-              position: new THREE.Vector3(s.pos.x, s.pos.y + this.lift[s.kind], s.pos.z),
-            });
+        if (!canCollect || s.grow <= 0.5) continue;
+        // Fruit Magnet: drift toward the nearest magnet holder in range.
+        let pull: Collector | null = null;
+        let pullD = Infinity;
+        for (const c of collectors) {
+          if (c.magnet <= 0) continue;
+          const d = Math.hypot(s.pos.x - c.x, s.pos.z - c.z);
+          if (d < c.magnet && d < pullD) {
+            pull = c;
+            pullD = d;
           }
         }
+        if (pull && pullD > 0.05) {
+          const step = Math.min(pullD, POWERUP_MAGNET_SPEED * dt);
+          s.pos.x += ((pull.x - s.pos.x) / pullD) * step;
+          s.pos.z += ((pull.z - s.pos.z) / pullD) * step;
+          s.pos.y = groundHeight(s.pos.x, s.pos.z);
+        }
+        // Pickup: the closest collector in reach gets it (ties → lowest id, deterministic).
+        let best: Collector | null = null;
+        let bestD = Infinity;
+        for (const c of collectors) {
+          const dx = s.pos.x - c.x;
+          const dz = s.pos.z - c.z;
+          const d2 = dx * dx + dz * dz;
+          const dy = s.pos.y + this.lift[s.kind] - c.y;
+          if (d2 < c.radius * c.radius && dy > -0.6 && dy < c.height + 0.6 && (d2 < bestD || (d2 === bestD && best && c.id < best.id))) {
+            best = c;
+            bestD = d2;
+          }
+        }
+        if (best) {
+          s.state = 'popping';
+          s.t = 0;
+          s.by = best.id;
+          this.events.push({
+            kind: s.kind,
+            xp: COLLECTIBLES[s.kind].xp,
+            position: new THREE.Vector3(s.pos.x, s.pos.y + this.lift[s.kind], s.pos.z),
+            collector: best.id,
+          });
+        }
       } else if (s.state === 'popping') {
-        // Drift toward the player while popping.
-        s.pos.x += (player.x - s.pos.x) * Math.min(1, dt * 10);
-        s.pos.z += (player.z - s.pos.z) * Math.min(1, dt * 10);
+        // Drift toward whoever picked it up while popping.
+        const c = collectors.find((k) => k.id === s.by);
+        if (c) {
+          s.pos.x += (c.x - s.pos.x) * Math.min(1, dt * 10);
+          s.pos.z += (c.z - s.pos.z) * Math.min(1, dt * 10);
+        }
         if (s.t > 0.22) {
           s.state = 'waiting';
           s.t = 0;
@@ -430,14 +505,59 @@ export class Collectibles {
       }
     }
     this.writeInstances(time);
+    this.rebuildGrid();
     return this.events;
+  }
+
+  /* ---------------- Spatial queries (AI) ---------------- */
+
+  private cellKey(x: number, z: number): number {
+    const C = Collectibles.CELL;
+    return (Math.floor(x / C) + 64) * 1024 + (Math.floor(z / C) + 64);
+  }
+
+  private rebuildGrid(): void {
+    for (const list of this.grid.values()) list.length = 0;
+    this.slots.forEach((s, i) => {
+      if (s.state !== 'active' || s.grow < 0.5) return;
+      const k = this.cellKey(s.pos.x, s.pos.z);
+      let list = this.grid.get(k);
+      if (!list) this.grid.set(k, (list = []));
+      list.push(i);
+    });
+  }
+
+  /** Active fruit within `radius` of (x, z), via the spatial grid. */
+  query(x: number, z: number, radius: number, out: FruitInfo[]): FruitInfo[] {
+    out.length = 0;
+    const C = Collectibles.CELL;
+    const r = Math.ceil(radius / C);
+    const cx = Math.floor(x / C);
+    const cz = Math.floor(z / C);
+    for (let ix = cx - r; ix <= cx + r; ix++) {
+      for (let iz = cz - r; iz <= cz + r; iz++) {
+        const list = this.grid.get((ix + 64) * 1024 + (iz + 64));
+        if (!list) continue;
+        for (const i of list) {
+          const s = this.slots[i];
+          if (Math.hypot(s.pos.x - x, s.pos.z - z) <= radius) out.push({ slot: i, kind: s.kind, x: s.pos.x, z: s.pos.z });
+        }
+      }
+    }
+    return out;
+  }
+
+  /** Is the fruit in `slot` still available? */
+  isActive(slot: number): boolean {
+    const s = this.slots[slot];
+    return !!s && s.state === 'active';
   }
 
   private writeInstances(time: number): void {
     const counts = { cherry: 0, strawberry: 0, orange: 0, mango: 0, pineapple: 0, golden: 0 } as Record<CollectibleKind, number>;
     let halo = 0;
     for (const s of this.slots) {
-      if (s.state === 'waiting') continue;
+      if (s.state === 'waiting' || s.state === 'off') continue;
       let scale: number;
       let rise = 0;
       if (s.state === 'popping') {
@@ -497,7 +617,7 @@ export class Collectibles {
 
   /** Debug snapshot for automated tests. */
   snapshot(): Array<{ kind: CollectibleKind; state: SlotState; x: number; y: number; z: number; point: number }> {
-    return this.slots.map((s) => ({ kind: s.kind, state: s.state, x: s.pos.x, y: s.pos.y, z: s.pos.z, point: s.point }));
+    return this.slots.filter((s) => s.state !== 'off').map((s) => ({ kind: s.kind, state: s.state, x: s.pos.x, y: s.pos.y, z: s.pos.z, point: s.point }));
   }
 
   /** Debug/screenshot helper: place specific kinds at given ground positions (slots 0..n-1). */
@@ -516,5 +636,10 @@ export class Collectibles {
 
   get activeCount(): number {
     return this.slots.filter((s) => s.state === 'active').length;
+  }
+
+  /** Fruit slots in use this session. */
+  get sessionSlots(): number {
+    return this.slotCount;
   }
 }

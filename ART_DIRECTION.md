@@ -276,3 +276,33 @@ evolution (not the Phase 4 objective), and none of them may ship.
   banner use them.
 - **Celebration UI** follows §8: the "KING FRUIT!" title uses the logo's layered gold lettering,
   with soft rotating rays and a cream caption. It sits above the King, never on top of him.
+
+## 10. Phase 4: competition, power-ups, the Golden Crown and results
+
+Written after reviewing `images/Phase4-images/` (competitive gameplay, power-ups, UI/UX and the
+contact sheets) and its `README.txt`. The note says these are AI-generated concepts, the Phase 1–3
+art and the Phase 2 UI system are the foundation, the objective crown must be distinct from King
+Watermelon's cosmetic crown, UI numbers in the concepts are illustrative only, and none of the
+images may ship. None were copied, traced or imported.
+
+### 10.1 What the references taught us
+
+| Observation | Rule we adopted |
+| --- | --- |
+| Rivals are the same glossy fruit mascots as the player, spread out with clear spacing. | Opponents reuse the six approved models (no new species); each gets an original name, a colour (name tag dot, leaderboard dot) and readable spacing at spawn. Far opponents are baked low-detail statues of the same models, so they still read as the characters. |
+| The chase is playful: a bigger fruit pursuing a smaller one, no weapons, no impact effects. | Absorption is a soft "slurp": the smaller fruit shrinks into a juice-and-sparkle burst and pops back elsewhere later. Danger is communicated with colour (red name tag, red vignette, "Escape!" meter), never with blood, hits or shake. |
+| Power-ups: cyan winged lightning orb, gold shield badge, red horseshoe magnet with silver tips, violet double-star charm, hovering over a soft ring. | Four procedural models (extruded shapes with bevels, glossy physical materials) built in `gameplay/PowerUps.ts`, each with its own colour, a slow spin and bob and a coloured glow ring. Active effects: a Fresnel bubble for the shield, a trail of cyan glints at the feet for speed, violet and gold stars above the head for Double XP, fruit flying in for the magnet. |
+| The objective crown floats above the red cushion on the existing platform inside a vertical column of gold light. | The Golden Crown is the King's crown shape at about twice the size with a warm aura, descending slowly inside an additive gold beam over the unchanged platform. When held it floats high above the holder's head with a brighter aura, clearly separate from the King's cosmetic crown. |
+| HUD concepts: portrait and XP bar top-left, a compact centred timer, a small rank panel top-right, a gold defence bar at the top centre, nothing in the middle of the screen. | The Phase 2 HUD is kept and extended: timer and crown objective pill (with a gold defence bar and seconds) in the top centre, rank plus a compact live leaderboard top-right, power-up timers under the XP bar, name tags over rivals, an edge arrow toward the crown. The play area stays clear; joystick and Hop are never covered. |
+| Victory: big gold "VICTORY" banner over green, the King with confetti, two stat cards, a dominant gold Play Again and a quieter Main Menu. Defeat: friendly "TRY AGAIN", hopeful mascot, the winner shown small. | Results reuse the Phase 2 panel style: laurel banner, the winner's portrait medal (crowned), a badge for how the match was won (Crown defended / Time-out win), real stats only (rank, XP, fruit, crown time, match time), top five plus the player, the ranking rule, gold Play Again and cream Main Menu. |
+
+### 10.2 Rules
+
+- **One rig, many rivals:** opponents use shared geometry and materials. Near opponents are full
+  animated rigs from a small pool per stage; distant ones are instanced statues with simple
+  instance-matrix animation (bounce, squash, lean). There is no per-opponent renderer, scene or loop.
+- **Readable at a glance:** the name tag colour says it all: red means bigger (danger), green
+  means smaller (prey), cream means same stage. A gold crown icon marks the holder.
+- **Glow budget:** beams, rings and auras are additive but kept below the bloom threshold except
+  for the crown's small aura; nothing flashes full-screen. Reduce Motion stops the rays and pulses.
+- **Results never invent anything:** every number on the results screen comes from the match.

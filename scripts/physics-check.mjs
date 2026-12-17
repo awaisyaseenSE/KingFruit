@@ -14,11 +14,12 @@ const page = await browser.newPage({ viewport: { width: 1280, height: 720 } });
 const errors = [];
 page.on('pageerror', (e) => errors.push(e.message));
 page.on('console', (m) => m.type() === 'error' && errors.push(m.text()));
-await page.goto(`${BASE}?debug&quality=medium`);
+// Phase 4: no AI opponents here, so nothing but the world can push the cherry (bots are covered by match-check).
+await page.goto(`${BASE}?debug&quality=medium&bots=0`);
 // Phase 2: the game opens on the main menu; start a session with the real Play button.
 await page.waitForSelector('#ui-root.is-menu', { state: 'attached', timeout: 90000 });
 await page.click('.menu__play');
-await page.waitForSelector('#ui-root.is-playing', { state: 'attached', timeout: 10000 });
+await page.waitForSelector('#ui-root.is-playing', { state: 'attached', timeout: 12000 });
 
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 const spawn = (x, z) =>

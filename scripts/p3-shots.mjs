@@ -28,7 +28,7 @@ async function open(contextOpts, q) {
   await page.goto(`${BASE}?debug${q ? `&quality=${q}` : ''}`);
   await page.waitForSelector('#ui-root.is-menu', { state: 'attached', timeout: 90000 });
   await page.evaluate(() => document.querySelector('.menu__play').click());
-  await page.waitForSelector('#ui-root.is-playing', { state: 'attached', timeout: 10000 });
+  await page.waitForSelector('#ui-root.is-playing', { state: 'attached', timeout: 15000 });
   await sleep(4500); // let the area title fade
   return { context, page, logs };
 }

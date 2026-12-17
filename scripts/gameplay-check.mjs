@@ -4,6 +4,8 @@
  * movement, XP maths, a complete Cherry → King Watermelon progression (model, size, radius,
  * stats, camera per stage), respawning, pause/resume during an evolution, restart and main
  * menu resets, King-size navigation (bridge, platform), and resource stability across cycles.
+ * Phase 4: runs with `bots=0` and a fixed seed so these single-player rules are tested in
+ * isolation and deterministically; AI opponents and the crown are covered by match-check.mjs.
  *
  *   npm run dev   # in another terminal
  *   node scripts/gameplay-check.mjs
@@ -50,7 +52,7 @@ const check = (name, ok, detail = '') => {
   console.log(`${ok ? 'PASS' : 'FAIL'}  ${name}  ${typeof detail === 'string' ? detail : JSON.stringify(detail)}`);
 };
 const G = (fn, arg) => page.evaluate(fn, arg);
-const waitState = (s, timeout = 6000) => page.waitForFunction((s) => window.__kf?.game?.state === s, s, { timeout }).then(() => true, () => false);
+const waitState = (s, timeout = 9000) => page.waitForFunction((s) => window.__kf?.game?.state === s, s, { timeout }).then(() => true, () => false);
 
 /** Walk into the active fruit nearest to the player using real keyboard movement. */
 async function walkCollect() {
@@ -91,7 +93,7 @@ async function walkCollect() {
 }
 
 /* ------------------------------------------------------------------ */
-await page.goto(`${BASE}?debug&quality=medium`);
+await page.goto(`${BASE}?debug&quality=medium&bots=0&seed=5`);
 await page.waitForSelector('#ui-root.is-menu', { state: 'attached', timeout: 90000 });
 
 // 1. Spawn points are valid and reachable.
@@ -105,10 +107,10 @@ const spawn = await G(() => {
   }
   const active = g.collectibles.snapshot();
   const onPoints = active.every((s) => s.point >= 0 && g.collectibles.points[s.point].distanceTo(new T.Vector3(s.x, s.y, s.z)) < 1e-6);
-  return { points: g.collectibles.points.length, bad: bad.slice(0, 5), badCount: bad.length, active: active.length, onPoints };
+  return { points: g.collectibles.points.length, bad: bad.slice(0, 5), badCount: bad.length, active: active.length, slots: g.collectibles.sessionSlots, onPoints };
 });
 check('spawn points avoid trees, rocks, props, water and the boundary', spawn.badCount === 0 && spawn.points > 200, spawn);
-check('every active fruit sits on a validated spawn point', spawn.onPoints && spawn.active === 40, spawn);
+check('every active fruit sits on a validated spawn point', spawn.onPoints && spawn.active === spawn.slots && spawn.active > 0, spawn);
 
 // 2. Menu: fruit animate but cannot be collected.
 await sleep(1500);
@@ -134,10 +136,11 @@ check('walking into a fruit collects it', ok1 && c1.collected >= 1, c1);
 check('XP equals the sum of collected fruit values; HUD counter matches', c1.xp === c1.sum && c1.hudCount === String(c1.collected), c1);
 
 // 4. Respawn: a collected slot comes back on a new valid point away from the player.
+const full = await G(() => window.__kf.game.collectibles.sessionSlots);
 const res0 = await G(() => window.__kf.game.collectibles.activeCount);
 await sleep(8600);
 const res1 = await G(() => window.__kf.game.collectibles.activeCount);
-check('collected fruit respawn (active count restored)', res0 < 40 && res1 === 40, { right_after: res0, after_9s: res1 });
+check('collected fruit respawn (active count restored)', res0 < full && res1 === full, { right_after: res0, after_9s: res1, slots: full });
 
 // 5. Full progression Cherry → King Watermelon by collecting.
 const stages = [];

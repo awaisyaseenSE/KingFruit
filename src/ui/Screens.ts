@@ -142,6 +142,10 @@ export class GameHud {
   private hintTimer = 0;
   private titleTimers: number[] = [];
   private lastCollected = -1;
+  /** Layout slots for the competitive HUD (Phase 4). */
+  readonly topCenter: HTMLDivElement;
+  readonly topRight: HTMLDivElement;
+  readonly underXp: HTMLDivElement;
 
   constructor(host: HTMLElement, touch: boolean, debug: boolean, onPause: () => void) {
     this.root = h('div', 'hud');
@@ -191,9 +195,11 @@ export class GameHud {
     this.royal = h('div', 'royal-celebration');
     this.royal.innerHTML = `<div class="royal-celebration__rays"></div><div class="royal-celebration__title">${royalTitleSvg('KING FRUIT!')}</div><div class="royal-celebration__sub">You became King Watermelon! Keep exploring and collecting.</div>`;
 
-    const left = h('div', 'hud__left', this.fruit.el, this.xp.el);
-    const right = h('div', 'hud__right', this.countPill, pause);
-    this.root.append(floatLayer, h('div', 'hud__top', left, right), this.hints, this.areaTitle, this.banner, this.royal);
+    this.underXp = h('div', 'hud__under-xp');
+    const left = h('div', 'hud__left', this.fruit.el, this.xp.el, this.underXp);
+    this.topCenter = h('div', 'hud__center');
+    this.topRight = h('div', 'hud__right-col', h('div', 'hud__right', this.countPill, pause));
+    this.root.append(floatLayer, h('div', 'hud__top', left, this.topCenter, this.topRight), this.hints, this.areaTitle, this.banner, this.royal);
     host.append(this.root);
 
     if (debug) {

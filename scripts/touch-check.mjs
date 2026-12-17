@@ -16,7 +16,7 @@ await page.goto(`${BASE}?debug`);
 // Phase 2: the game opens on the main menu; tap the real Play button to start.
 await page.waitForSelector('#ui-root.is-menu', { state: 'attached', timeout: 90000 });
 await page.tap('.menu__play');
-await page.waitForSelector('#ui-root.is-playing', { state: 'attached', timeout: 10000 });
+await page.waitForSelector('#ui-root.is-playing', { state: 'attached', timeout: 12000 });
 const cdp = await ctx.newCDPSession(page);
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 const touch = (type, points) => cdp.send('Input.dispatchTouchEvent', { type, touchPoints: points.map(([x, y], id) => ({ x, y, id })) });

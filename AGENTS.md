@@ -26,8 +26,11 @@ npm run shots                    # gameplay screenshots (needs dev server); --on
 npm run shots:ui                 # UI screenshots on 6 devices -> screenshots/phase-2/; --only desktop,phone-portrait
 npm test                         # physics + touch + UI + gameplay checks (needs dev server)
 npm run shots:p3                 # Phase 3 screenshots (stages, collectibles, effects, royal evolution)
+npm run shots:p4                 # Phase 4 screenshots (crowd, power-ups, absorption, crown, results)
+npm run test:match               # Phase 4 match/AI/crown/results checks (part of npm test)
+npm run sim -- --seeds 1,2,3     # seeded whole-match simulations (balance data; automated, not playtests)
 npm run balance                  # real-time pacing bot
-node scripts/perf-check.mjs      # draw calls / triangles / frame times (menu, gameplay, paused)
+node scripts/perf-check.mjs      # draw calls / triangles / frame times (menu, gameplay, crowd of Kings, paused); --uncapped
 ```
 
 The test scripts use `playwright-core` with `channel: 'chrome'`, so they need Google Chrome
@@ -36,7 +39,7 @@ installed locally. They rely on the `?debug` hook (`window.__kf.game`).
 ## Architecture
 
 ```
-Game (core/Game.ts)       flow state machine: loading → menu → starting → playing ⇄ paused
+Game (core/Game.ts)       flow state machine: loading → menu → starting → countdown → playing ⇄ paused → results
  ├─ SettingsStore / ProfileStore (core/Settings.ts)  LocalStorage, validated, observable
  ├─ AudioManager      Web Audio buses; procedural UI sounds (buttons carry data-sound)
  ├─ UI (ui/)          LoadingScreen, MainMenu, GameHud, PauseMenu, SettingsPanel, ComingSoonPanel, Veil
@@ -54,6 +57,15 @@ Game (core/Game.ts)       flow state machine: loading → menu → starting → 
  ├─ Collectibles      instanced fruit, validated spawn points, respawn loop
  ├─ EvolutionSequence anticipation → swap → settle, on game time
  ├─ Effects           pooled particles (2 draw calls), glow orb, ground ring
+ ├─ Match (gameplay/Match.ts)  Phase 4 controller: idle → countdown → active → ended (once);
+ │   │                 participants (player + bots), absorption, power-ups, crown, ranking
+ │   ├─ MatchConfig   *all* Phase 4 rules and numbers (match, absorption, crown, power-ups, AI)
+ │   ├─ Participant   shared player/bot record (progression, power timers, stats, protection)
+ │   ├─ BotBrain      AI: staggered thinking, personalities, probe steering, pond routing, stuck escape
+ │   ├─ PowerUps      4 procedural pickups, pooled slots
+ │   └─ CrownObjective  the Golden Crown (beam, descent, held aura); separate from the King's crown
+ ├─ BotVisuals        near bots: pooled full rigs per stage; far bots: instanced baked statues
+ ├─ MatchHud / ResultsScreen (ui/)  timer, crown objective, rank + board, power slots, tags, results
  ├─ FollowCamera      third-person camera
  ├─ Input             keyboard, pointer orbit, VirtualJoystick, hop button
  └─ Hud               DOM overlay
@@ -92,6 +104,13 @@ Key conventions:
 - **Balance lives in `gameplay/Evolution.ts`.** Spawn counts must not depend on the quality tier.
 - **Framerate independence.** Use `damp`, `dampAngle` and `stepSpring` from `utils/math.ts`; never
   per-frame lerp constants.
+- **Phase 4: same rules for everyone.** Bots go through the same `Match` code as the player (same
+  controller, stage stats, fruit, XP, power-ups, absorption and crown rules). Don't give the AI
+  hidden XP, extra speed, teleports or knowledge beyond its perception radius; `match-check`
+  verifies each bot's XP against its event ledger.
+- **Phase 4: match rules live in `gameplay/MatchConfig.ts`.** The match ends only through
+  `Match.end` (guarded, exactly once). Bot rendering must stay pooled: never create a renderer,
+  scene, loop or new geometry per opponent.
 
 ## Adding or changing a fruit character
 
@@ -112,7 +131,7 @@ Key conventions:
 ## Definition of done (any visual or gameplay task)
 
 - `npm run build` passes with no TypeScript errors.
-- `npm test` passes (physics 11/11, touch 7/7, UI 40/40, gameplay 21/21), or the checks are updated with the new expectations.
+- `npm test` passes (physics 11/11, touch 7/7, UI 40/40, gameplay 21/21, match 94/94), or the checks are updated with the new expectations.
 - Screenshots reviewed at desktop and mobile sizes (`npm run shots`, `npm run shots:ui`); no console
   errors in `screenshots/**/*-console.log`.
 - PROJECT_STATUS.md updated.

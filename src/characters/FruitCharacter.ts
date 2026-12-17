@@ -96,6 +96,8 @@ export interface FruitDesign {
   animate?: (s: FruitAnimState) => void;
   /** Optional regalia reveal (0 = hidden, 1 = shown), used by the royal evolution. */
   reveal?: (k: number) => void;
+  /** Low-poly body for distant LOD statues (defaults to a coarse `surfaceGeometry`). */
+  lowSkin?: () => THREE.BufferGeometry;
 }
 
 /** Deform a UV sphere onto a surface function (UV seam moved to the back). */
@@ -208,9 +210,15 @@ export class FruitCharacter {
   private eager = 0;
   private eagerTarget = 0;
 
-  constructor(design: FruitDesign) {
+  /**
+   * @param detail geometry detail (1 = full rig; ~0.4 builds the coarse version used to bake
+   *               distant LOD statues of bots).
+   */
+  constructor(design: FruitDesign, detail = 1) {
     this.design = design;
     const d = design;
+    const seg = (n: number, min = 4) => Math.max(min, Math.round(n * detail));
+    if (detail < 1) d.skin.geometry = d.lowSkin ? d.lowSkin() : surfaceGeometry(d.surface, seg(96), seg(72));
     const R = d.radius;
     const C = d.colors;
     this.root.name = d.name;
@@ -240,7 +248,7 @@ export class FruitCharacter {
     const eyeR = d.eye.radius;
     const surf = d.surface;
     for (const side of [-1, 1] as const) {
-      const eye = new CartoonEye({ radius: eyeR, lidMaterial: lidMat, side, irisColors: C.iris ?? ['#6b1d12', '#1f0507', '#d9703f'], lashColor: C.lash });
+      const eye = new CartoonEye({ radius: eyeR, lidMaterial: lidMat, side, irisColors: C.iris ?? ['#6b1d12', '#1f0507', '#d9703f'], lashColor: C.lash, detail });
       const dir = dirFromAngles(side * d.eye.yaw, d.eye.pitch);
       const pos = surf(dir, new THREE.Vector3());
       eye.root.position.copy(pos).addScaledVector(dir, -eyeR * 0.3);
@@ -271,21 +279,21 @@ export class FruitCharacter {
       const dir = dirFromAngles(side * d.arm.yaw, d.arm.pitch);
       pivot.position.copy(surf(dir, new THREE.Vector3())).addScaledVector(dir, -(d.arm.inset ?? 0.03));
       pivot.scale.setScalar(armScale);
-      const arm = new THREE.Mesh(new THREE.CapsuleGeometry(0.052, 0.13, 6, 12), limbMat);
+      const arm = new THREE.Mesh(new THREE.CapsuleGeometry(0.052, 0.13, seg(6, 2), seg(12, 5)), limbMat);
       arm.position.y = -0.09;
       arm.castShadow = true;
-      const hand = new THREE.Mesh(new THREE.SphereGeometry(0.078, 20, 14), limbMat);
+      const hand = new THREE.Mesh(new THREE.SphereGeometry(0.078, seg(20, 6), seg(14, 4)), limbMat);
       hand.position.y = -0.2;
       hand.scale.set(1, 0.9, 0.85);
       hand.castShadow = true;
-      const thumb = new THREE.Mesh(new THREE.SphereGeometry(0.034, 12, 8), limbMat);
+      const thumb = new THREE.Mesh(new THREE.SphereGeometry(0.034, seg(12, 5), seg(8, 3)), limbMat);
       thumb.position.set(-side * 0.02, -0.17, 0.055);
       pivot.add(arm, hand, thumb);
       this.body.add(pivot);
     }
 
     /* ---------------- Feet ---------------- */
-    const shoeGeo = getShoeGeometry();
+    const shoeGeo = detail < 1 ? getShoeGeometry().clone() : getShoeGeometry();
     const soleMat = C.sole ? new THREE.MeshPhysicalMaterial({ color: C.sole, roughness: 0.45, clearcoat: 0.4 }) : null;
     const legLen = d.feet.legLength ?? 0.15;
     for (const [foot, side] of [
@@ -303,7 +311,7 @@ export class FruitCharacter {
         sole.scale.set(1.07, 0.5, 1.05);
         foot.add(sole);
       }
-      const leg = new THREE.Mesh(new THREE.CapsuleGeometry(0.042, legLen, 4, 10), limbMat);
+      const leg = new THREE.Mesh(new THREE.CapsuleGeometry(0.042, legLen, seg(4, 2), seg(10, 5)), limbMat);
       leg.position.set(0, legLen, -0.01);
       leg.castShadow = true;
       foot.add(leg);

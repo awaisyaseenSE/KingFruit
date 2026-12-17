@@ -135,8 +135,12 @@ export function gemMaterial(color: string): THREE.MeshPhysicalMaterial {
   return m;
 }
 
-function skinMesh(id: FruitId, mat: THREE.Material, geo?: THREE.BufferGeometry): THREE.Mesh {
-  const m = new THREE.Mesh(geo ?? surfaceGeometry(SURFACES[id]), mat);
+/** Body geometry is shared by every copy of a fruit (player and bots). */
+const skinGeometryCache = new Map<FruitId, THREE.BufferGeometry>();
+function skinMesh(id: FruitId, mat: THREE.Material, make?: () => THREE.BufferGeometry): THREE.Mesh {
+  let geo = skinGeometryCache.get(id);
+  if (!geo) skinGeometryCache.set(id, (geo = make ? make() : surfaceGeometry(SURFACES[id])));
+  const m = new THREE.Mesh(geo, mat);
   m.name = `${id}-skin`;
   return m;
 }
@@ -392,8 +396,8 @@ export function mangoDesign(): FruitDesign {
 /* Stage 5: Pineapple                                                   */
 /* ================================================================== */
 
-function pineappleBody(): THREE.BufferGeometry {
-  const g = surfaceGeometry(SURFACES.pineapple, 120, 80);
+function pineappleBody(w = 120, h = 80): THREE.BufferGeometry {
+  const g = surfaceGeometry(SURFACES.pineapple, w, h);
   const pos = g.getAttribute('position') as THREE.BufferAttribute;
   const uv = g.getAttribute('uv') as THREE.BufferAttribute;
   const v = new THREE.Vector3();
@@ -454,7 +458,8 @@ export function pineappleDesign(): FruitDesign {
     hipY: 0.2,
     bodyY: R * 1.17,
     surface,
-    skin: skinMesh('pineapple', skinMat, pineappleBody()),
+    skin: skinMesh('pineapple', skinMat, pineappleBody),
+    lowSkin: () => pineappleBody(48, 32),
     colors: { lid: '#f2b21e', limb: '#eaa214', shoe: '#f3ac1c', sole: '#fff1d6', brow: '#5a3208', blush: '#ff9a78', rim: '#ffe08a', lash: '#4a2a06' },
     eye: { radius: 0.18, yaw: 0.36, pitch: 0.14 },
     brow: { yaw: 0.35, pitch: 0.56, length: 0.12 },
@@ -503,7 +508,7 @@ function collapseByMaterial(group: THREE.Group): THREE.Group {
 }
 
 /** Crown wall with pointed spikes, rim bands, tip balls, gems and a velvet cap. */
-function royalCrown(): THREE.Group {
+export function royalCrown(): THREE.Group {
   const crown = new THREE.Group();
   crown.name = 'RoyalCrown';
   const gold = royalGoldMaterial();

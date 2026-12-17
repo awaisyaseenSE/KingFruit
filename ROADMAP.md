@@ -17,7 +17,7 @@ redefined by the owner as the UI/UX phase; the gameplay phases moved down one st
 - Original logo, design system, loading screen, main menu over the live world, HUD, pause menu,
   saved settings, responsive layouts, UI tests.
 
-## Phase 3: Fruit collection and evolution ✅ (awaiting review)
+## Phase 3: Fruit collection and evolution ✅ (approved)
 
 - Shared fruit rig; Strawberry, Orange, Mango, Pineapple and King Watermelon (crown, cape) built
   alongside the unchanged Cherry, with the full animation set and a collection cheer.
@@ -27,18 +27,25 @@ redefined by the owner as the UI/UX phase; the gameplay phases moved down one st
 - HUD: fruit, level, XP bar with the next fruit, fruit counter.
 - Render cost cut ~25% on Medium (tree fruit merged per chunk, no tiny fruit shadows on Medium).
 
-## Phase 4: Crown Rush *(proposal, scope to be confirmed by the owner)*
+## Phase 4: Competitive AI and the Golden Crown ✅ (awaiting review)
 
-- The Golden Crown on the Royal Platform: pick up, carry, drop, steal.
-- Match flow: countdown → play → results; crown-time scoring; match timer and leaderboard
-  (components already exist in `ui/components.ts`).
-- AI opponents on the shared fruit rig (navigation over the path graph, forage / contest / chase /
-  flee), bump-and-steal, name tags, off-screen crown indicator.
+- 5-minute offline matches with a 3-2-1 countdown, explicit match states, results exactly once.
+- 6–10 AI opponents (by quality tier) on the shared fruit rigs, with original names and five
+  personalities (Collector, Hunter, Survivor, Opportunist, Crown Hunter); same rules as the player.
+- Size-based, nonviolent absorption with sustained contact, rewards, an in-stage XP penalty, safe
+  respawn, spawn protection, anti-farming cooldown.
+- Four power-ups (Speed Boost, Golden Shield, Fruit Magnet, Double XP) with 3D models, HUD timers,
+  sounds and effects.
+- The Golden Crown: spawns with the first King, descends in a gold beam, Kings-only capture,
+  steal by sustained contact, transfer immunity, 20 s continuous defence to win.
+- Competitive HUD (timer, crown objective and defence bar, rank, live leaderboard, power-up timers,
+  name tags, crown arrow, contextual tips) and Victory / Time's Up / Try Again results with real stats.
+- Bot LOD (pooled rigs near, instanced statues far), staggered AI, spatial fruit grid.
+
+## Phase 5: Polish, progression and playtesting *(proposal)*
+
+- Human playtests of match balance (crown timing, absorption, catch-up), then tuning.
 - Music (the Music volume setting already exists).
-
-## Phase 5: Power-ups, trophies and polish *(proposal)*
-
-- Sugar Rush, Jelly Shield, Magnet Leaf, Seed Shot (`AbilityButton` is ready).
 - Trophies and Wardrobe (cosmetic only), replacing the "coming soon" panels; coin economy.
 - Performance pass on real low-end Android/iOS devices.
 

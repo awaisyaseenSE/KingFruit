@@ -95,7 +95,97 @@ touch more gently, turn a little slower, take longer strides, and the camera pul
   layout, counters); Main Menu also restores the cherry mascot. Pause freezes collectibles,
   evolution, effects and HUD timers.
 
-## 3. Core loop *(proposal for later phases)*
+## 2d. Phase 4 scope (built): competitive AI and the Golden Crown
+
+All Phase 4 rules live in `src/gameplay/MatchConfig.ts`; Phase 3 numbers (stages, fruit XP) are
+unchanged in `src/gameplay/Evolution.ts`.
+
+**Match flow:** main menu → Play → camera move → **3-2-1 countdown** (nobody moves) → **5:00 of
+play** → crown victory or time-out → results (Victory / Time's Up / Try Again) → Play Again
+(fresh match) or Main Menu. The match controller (`gameplay/Match.ts`) has explicit states
+(idle → countdown → active → ended) and ends exactly once.
+
+**How to win:**
+1. Reach **King Watermelon**. The first King anywhere in the match makes the **Golden Crown**
+   appear above the Royal Platform: an announcement, a gold light beam and an edge arrow. It
+   descends for **15 s** (time for other fruit to become Kings) and then lands on the cushion.
+2. Only a **King** can take it, by reaching the pedestal (2.4 m). The holder carries it above their
+   head (moving at 92% speed) and must keep it for **20 s in a row**.
+3. Another King steals it by **staying in contact for 1.1 s** (progress shown to both). After any
+   capture or steal the holder has **3.5 s of steal immunity**, and the 20 s countdown restarts.
+   A Golden Shield on the holder blocks stealing. If the holder becomes invalid, the crown
+   returns to the platform.
+4. If nobody defends it for 20 s before the timer runs out, the **most XP** wins; ties go to the
+   **longest crown possession**, then **most fruit collected**. The results screen states this rule.
+
+**Opponents:** 10 AI fruits on Medium and High, 6 on Low (fixed for the match). They have
+original names (Juicy Jo, Pip Pop, Zesty Zoe, Mango Max, Kiwi Kai, Plum Pal, Lulu Lime, Captain
+Citrus, Bramble Bea, Peachy Pete, Coco Cruz, Berry Belle) and five personalities:
+
+| Personality | Flees bigger fruit within | Hunts smaller fruit within | Fruit greed | Crown drive | Reaction |
+| --- | --- | --- | --- | --- | --- |
+| Collector | 7 m | 4 m | 1.3 | 0.8 | 0.25 s |
+| Hunter | 6 m | 15 m | 0.8 | 1.0 | 0.15 s |
+| Survivor | 13 m | none | 1.1 | 0.7 | 0.20 s |
+| Opportunist | 9 m | 9 m | 1.0 | 1.0 | 0.20 s |
+| Crown Hunter | 8 m | 7 m | 1.0 | 1.5 | 0.18 s |
+
+Every personality appears in a 10-bot match. Bots use the same controller, stage stats, fruit,
+XP rules, power-ups and crown rules as the player. They see within 34 m only, think a few times
+per second (staggered), steer around trees, rocks and props with probes against the collision
+world, route around the pond via the bridge or the shore, and have stuck detection. No hidden XP,
+no teleporting (except the normal respawn), no speed bonuses.
+
+**Absorption (nonviolent, size-based):**
+
+| Rule | Value |
+| --- | --- |
+| Who can absorb | A fruit at least **1 stage bigger**; equal stages never absorb each other (they softly push apart) |
+| How | **0.75 s of sustained deep contact**; breaking contact makes the progress decay (×1.6 speed) |
+| Reward | 12 + 8 × the victim's stage XP to the absorber |
+| Penalty | the victim loses **35% of the XP earned inside its current stage** (never its stage) |
+| Respawn | after 2.5 s, at the spawn point farthest from anything bigger, with **3.5 s of spawn protection** |
+| Anti-farming | the same attacker cannot absorb the same victim again for 30 s |
+| Blocked by | spawn protection, Golden Shield |
+
+Name tags are red (bigger: danger), green (smaller: prey) or cream (same stage). The player sees an
+"Escape!" meter and a red vignette while being absorbed, and an "Absorbing…" meter when absorbing.
+
+**Catch-up:** fruit XP × (1 + 0.15 per stage behind the current leader), at most ×1.6. The same rule
+applies to everyone; it keeps trailing fruit in the race without touching the leader.
+
+**Power-ups** (4 on the map, each respawning 10–16 s after pickup on a random validated point;
+at most 2 different effects at once; picking the same kind again refreshes it):
+
+| Power-up | Effect | Duration | Spawn weight |
+| --- | --- | --- | --- |
+| Speed Boost | top speed ×1.35 | 6 s | 30 |
+| Golden Shield | cannot be absorbed; interrupts crown stealing | 7 s | 25 |
+| Fruit Magnet | fruit within 6.5 m flies to you | 8 s | 25 |
+| Double XP | fruit XP ×2 | 10 s | 20 |
+
+**Fruit:** 18 + 2 per participant (40 with 10 bots, 32 with 6), the same layout rules as Phase 3,
+and a fresh seeded layout each match.
+
+**Balance (automated simulation, not human play):** `npm run sim` runs whole matches at 6× speed
+with an autopilot player (an Opportunist bot). Latest run, 10 seeds (101–1010), Low quality, 10 bots:
+
+| Measure | Result |
+| --- | --- |
+| Outcome | 5 crown victories, 5 time-outs |
+| Match length | 155–177 s for crown wins, 300 s for time-outs; average 234 s |
+| First King | 120–180 s (average 142 s) |
+| First crown capture | average 157 s (the 15 s descent) |
+| Absorptions per match | 6–17 |
+| Crown steals per match | 0 in crown wins (one or two Kings); 4–6 in time-outs (seven Kings) |
+| Autopilot player | reached King in 5 of 10, average rank 4.5, won 0 of 10 |
+| Health | 0 bots stuck, 0 in water, 0 out of bounds, 0 repeat absorptions, 0 errors |
+
+The results are bimodal: if the first King gets the crown before a second King exists, they win
+about 35 s after becoming King; once several Kings exist, the crown changes hands and the match
+usually goes to time. This needs human playtesting before tuning further (see PROJECT_STATUS).
+
+## 3. Core loop *(original proposal; superseded by §2d for Phase 4)*
 
 1. **Spawn** as a Cherry at a random path entrance.
 2. **Collect** fruit juice drops scattered around the map. Filling the juice meter **evolves** you
@@ -120,7 +210,7 @@ touch more gently, turn a little slower, take longer strides, and the camera pul
 
 Bigger fruits are easier to hit and slower, so smaller players keep a chance to steal.
 
-## 5. AI opponents *(proposal)*
+## 5. AI opponents *(original proposal; built in Phase 4, see §2d)*
 
 - 5–7 AI fruits per match with simple utility-based behaviour: *forage* (collect juice), *contest*
   (go for the crown), *chase* (pursue the holder), *flee* (when holding the crown).
@@ -128,7 +218,7 @@ Bigger fruits are easier to hit and slower, so smaller players keep a chance to 
   use the same character rigs with distinct colours and names.
 - Difficulty scales reaction time and decision noise, never speed cheats.
 
-## 6. Power-ups *(proposal)*
+## 6. Power-ups *(original proposal; Phase 4 built a different set, see §2d)*
 
 | Power-up | Effect | Visual |
 | --- | --- | --- |

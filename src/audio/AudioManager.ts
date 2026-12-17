@@ -12,7 +12,22 @@
  */
 
 export type UiSound = 'tap' | 'play' | 'toggle' | 'open' | 'close' | 'tick';
-export type GameSound = 'evolve' | 'royal' | 'golden';
+export type GameSound =
+  | 'evolve'
+  | 'royal'
+  | 'golden'
+  | 'absorb'
+  | 'absorbed'
+  | 'powerup'
+  | 'crownSpawn'
+  | 'crownCapture'
+  | 'crownSteal'
+  | 'crownLost'
+  | 'defenseTick'
+  | 'countdown'
+  | 'go'
+  | 'victory'
+  | 'defeat';
 
 export class AudioManager {
   private ctx: AudioContext | null = null;
@@ -124,6 +139,77 @@ export class AudioManager {
         for (let i = 0; i < 6; i++) this.blip(t + i * 0.06, 330 * Math.pow(2, i / 5), 330 * Math.pow(2, (i + 1) / 5), 0.09, 0.07, 'sine');
         for (const f of [523, 659, 784, 1046]) this.blip(t + 0.45, f, f, 0.6, 0.08, 'triangle');
         this.sparkle(t + 0.5);
+        break;
+      }
+      case 'absorb': {
+        // Big cartoon "gulp": a falling bloop, a pop and a sparkle.
+        this.blip(t, 520, 140, 0.22, 0.24, 'sine');
+        this.blip(t + 0.12, 300, 900, 0.08, 0.12, 'triangle');
+        this.sparkle(t + 0.16);
+        break;
+      }
+      case 'absorbed': {
+        // Gentle descending "boop-boop" (no harsh failure sound).
+        this.blip(t, 440, 330, 0.16, 0.16, 'triangle');
+        this.blip(t + 0.16, 330, 247, 0.22, 0.14, 'triangle');
+        break;
+      }
+      case 'powerup': {
+        this.whoosh(t, 0.25, 900, 3600, 0.07);
+        [659, 880, 1175].forEach((f, i) => this.blip(t + i * 0.06, f, f * 1.02, 0.16, 0.1, 'sine'));
+        break;
+      }
+      case 'crownSpawn': {
+        // Bell-like announcement.
+        for (const [f, d] of [
+          [784, 0],
+          [1175, 0.18],
+          [1568, 0.36],
+        ] as const) {
+          this.blip(t + d, f, f, 0.9, 0.08, 'sine');
+          this.blip(t + d, f * 2.01, f * 2.01, 0.5, 0.025, 'sine');
+        }
+        this.sparkle(t + 0.4);
+        break;
+      }
+      case 'crownCapture': {
+        for (const f of [523, 659, 784, 1046]) this.blip(t, f, f, 0.5, 0.07, 'triangle');
+        this.sparkle(t + 0.1);
+        break;
+      }
+      case 'crownSteal': {
+        this.whoosh(t, 0.3, 2400, 500, 0.1);
+        this.blip(t + 0.15, 392, 784, 0.25, 0.12, 'triangle');
+        break;
+      }
+      case 'crownLost': {
+        this.blip(t, 587, 392, 0.3, 0.14, 'triangle');
+        break;
+      }
+      case 'defenseTick': {
+        this.blip(t, 1320, 1320, 0.06, 0.08, 'sine');
+        break;
+      }
+      case 'countdown': {
+        this.blip(t, 660, 660, 0.14, 0.14, 'triangle');
+        break;
+      }
+      case 'go': {
+        this.blip(t, 880, 1320, 0.3, 0.16, 'triangle');
+        this.sparkle(t + 0.08);
+        break;
+      }
+      case 'victory': {
+        [523, 659, 784, 1046, 1318].forEach((f, i) => this.blip(t + i * 0.1, f, f, 0.45, 0.09, 'triangle'));
+        for (const f of [523, 659, 784]) this.blip(t + 0.55, f, f, 1.2, 0.06, 'sine');
+        this.sparkle(t + 0.6);
+        this.sparkle(t + 0.9);
+        break;
+      }
+      case 'defeat': {
+        // Friendly "aww" phrase, then a hopeful lift.
+        [523, 494, 440].forEach((f, i) => this.blip(t + i * 0.18, f, f * 0.99, 0.3, 0.09, 'triangle'));
+        this.blip(t + 0.7, 523, 659, 0.4, 0.08, 'sine');
         break;
       }
       case 'royal': {

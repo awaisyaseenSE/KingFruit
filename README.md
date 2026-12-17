@@ -4,10 +4,11 @@ An original, premium-looking stylised 3D browser game about adorable fruit chara
 a golden crown. It is built with **Three.js + TypeScript + Vite** and targets desktop and mobile web
 (planned for publication on CrazyGames).
 
-> **Current state: Phase 3, fruit collection and evolution.** From the main menu, play as Cherry,
-> collect fruit around Fruit Paradise, earn XP and evolve through Strawberry, Orange, Mango and
-> Pineapple into **King Watermelon** (gold crown, royal cape). AI opponents and the competitive
-> Golden Crown come in later phases (see [ROADMAP.md](ROADMAP.md)).
+> **Current state: Phase 4, competitive AI and the Golden Crown.** Play a 5-minute match against
+> up to 10 AI fruits: collect fruit, evolve from Cherry to **King Watermelon**, absorb smaller
+> rivals (and escape bigger ones), grab power-ups, then claim the **Golden Crown** on the Royal
+> Platform and defend it for 20 seconds. If nobody does, the most XP wins when time runs out.
+> See [GAME_DESIGN.md](GAME_DESIGN.md) §2d for the rules and [ROADMAP.md](ROADMAP.md) for what's next.
 
 ## Quick start
 
@@ -36,6 +37,8 @@ Requires Node 18+ (developed on Node 26).
 | --- | --- |
 | `?quality=low\|medium\|high` | Force a quality tier (default: auto-detected) |
 | `?debug` | FPS / draw-call / triangle overlay and the `window.__kf` test hook |
+| `?debug&seed=N` | Fixed match seed (bot spawns, personalities, fruit and power-up layout) |
+| `?debug&bots=N` | Number of AI opponents (0–12; 0 = solo, used by the Phase 1–3 test suites) |
 | `?debug&uikit` | Opens a preview of every UI component, including ones prepared for later phases |
 | `?debug&holdloading` | Keeps the loading screen up until `window.__kfRelease()` is called (for screenshots) |
 | `?tm=agx\|neutral` | Compare tone-mapping operators (default ACES) |
@@ -49,13 +52,16 @@ src/
   world/                  Fruit Paradise: layout, terrain, paths, trees, flora, pond, bridge, platform, sky, ambient life
   characters/             Shared fruit rig + animation (FruitCharacter), the six fruit designs,
                           PlayerAvatar (stage switching), character controller, face parts
-  gameplay/               Evolution config + progression, collectibles, evolution sequence, VFX
+  gameplay/               Evolution config + progression, collectibles, evolution sequence, VFX;
+                          Phase 4: MatchConfig (all match rules), Match (controller), Participant,
+                          BotBrain (AI), BotVisuals (rig/statue LOD), PowerUps, CrownObjective
   camera/                 Smooth third-person follow camera
   input/                  Keyboard, mouse/touch orbit, virtual joystick
   physics/                2D collision world (circles, pond, boundary)
   materials/              Procedural canvas textures and shader patches (wind, rim light, occlusion fade)
   audio/                  Audio buses + procedural UI sounds (Web Audio, no files)
-  ui/                     Loading screen, main menu, HUD, pause, settings, modals, components
+  ui/                     Loading screen, main menu, HUD, pause, settings, modals, components,
+                          MatchHud (timer, crown, rank, board, power-ups, tags), Results
   ui/art/                 Original SVG logo, cherry mascot and icon set
   styles/                 Design tokens, UI kit and screen CSS
   utils/                  Math, noise, seeded RNG, geometry helpers
@@ -63,6 +69,8 @@ scripts/
   screenshot.mjs          Visual test harness (Chrome via playwright-core)
   physics-check.mjs       Automated movement / collision checks in a real browser
   touch-check.mjs         Mobile joystick / Hop button / camera-drag checks (touch events)
+  match-check.mjs         Phase 4 match, AI, absorption, power-up, crown, results and leak checks
+  match-sim.mjs           Seeded whole-match simulations (balance data)
 images/                   Art reference images (inspiration only, never shipped)
 ```
 
@@ -76,11 +84,14 @@ npm run shots:ui      # every UI screen on 6 device sizes -> screenshots/phase-2
 npm run test:physics  # 11 gameplay assertions (movement, collision, bridge, platform, jump)
 npm run test:touch    # virtual joystick, Hop button and camera drag via real touch events
 npm run test:ui       # 40 UI checks: every button, pause gating, settings persistence, leaks
-npm run test:gameplay # 21 Phase 3 checks: collection, XP, evolution, respawn, resets, leaks
-npm test              # all four suites
+npm run test:gameplay # 21 Phase 3 checks: collection, XP, evolution, respawn, resets, leaks (solo)
+npm run test:match    # 94 Phase 4 checks: match flow, AI, absorption, power-ups, crown, results, leaks, mobile HUD
+npm test              # all five suites
 npm run shots:p3      # Phase 3 screenshots -> screenshots/phase-3/
-npm run balance       # real-time pacing bot (takes ~2-3 minutes)
-node scripts/perf-check.mjs [url] [--mobile]   # render cost (draw calls, triangles, frame times)
+npm run shots:p4      # Phase 4 screenshots -> screenshots/phase-4/
+npm run sim -- --seeds 1,2,3   # seeded whole-match simulations at 6x speed (balance data)
+npm run balance       # real-time solo pacing bot (takes ~2-3 minutes)
+npm run perf -- [url] [--quality q] [--mobile] [--uncapped]   # draw calls, triangles, frame times
 ```
 
 Both scripts drive the locally installed **Google Chrome** through `playwright-core` (no browser

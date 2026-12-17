@@ -33,6 +33,10 @@ licence risk for commercial publication (e.g. CrazyGames).
 | Phase 3 fruit characters, crown, cape, collectibles (3D) | Generated in code (`src/characters/fruits.ts`, `src/gameplay/Collectibles.ts`) | Project-owned |
 | Fruit skins (strawberry seeds, orange peel, mango gradient, pineapple scales, watermelon stripes), particle sprites | Painted procedurally (`src/materials/FruitTextures.ts`, `src/gameplay/Effects.ts`) | Project-owned |
 | Fruit portraits, basket icon, "KING FRUIT!" title | Hand-written SVG (`src/ui/art/FruitPortraits.ts`, `src/ui/Screens.ts`, `src/ui/art/Logo.ts`) | Project-owned |
+| Phase 4 power-ups (speed orb, shield, magnet, double-star), Golden Crown trophy, light beam, shield bubbles | Generated in code (`src/gameplay/PowerUps.ts`, `src/gameplay/CrownObjective.ts`, `src/gameplay/Effects.ts`) | Project-owned |
+| Phase 4 HUD and results art (power-up glyphs, arrow, laurels, results layout) | Hand-written SVG/CSS (`src/ui/art/icons.ts`, `src/ui/Results.ts`, `src/styles/screens.css`) | Project-owned |
+| Phase 4 sounds (absorb, power-up, crown spawn/capture/steal, countdown, defence ticks, victory, defeat) | Synthesised at runtime with the Web Audio API (`src/audio/AudioManager.ts`); no audio files | Project-owned |
+| AI opponent names (Juicy Jo, Pip Pop, …) | Original, written for this project (`src/gameplay/MatchConfig.ts`) | Project-owned |
 | Favicon (`public/favicon.svg`) | Hand-written SVG | Project-owned |
 
 ## Reference images (`images/`)
@@ -45,8 +49,8 @@ visual inspiration** and are:
 - **not** placed in `public/`, and
 - **not** included in the production build (`dist/`).
 
-This includes the Phase 3 concept images in `images/Phase3-images/` (AI-generated concepts
-supplied by the owner as guidance) and the Phase 2 UI/UX references in `images/Phase2-images/` (Behance, Dribbble, Pikbest,
+This includes the Phase 4 concept images in `images/Phase4-images/` and the Phase 3 concept
+images in `images/Phase3-images/` (AI-generated concepts supplied by the owner as guidance) and the Phase 2 UI/UX references in `images/Phase2-images/` (Behance, Dribbble, Pikbest,
 Fiverr, app-store screenshots and similar). The logo, buttons, panels and icons were designed
 from scratch following the rules in `ART_DIRECTION.md` §8; nothing was traced or copied.
 

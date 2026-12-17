@@ -55,6 +55,10 @@ const GLYPHS = {
   star: `<path d="M15 3.8l3.3 6.9 7.5 1-5.5 5.2 1.4 7.5L15 20.8l-6.7 3.6 1.4-7.5-5.5-5.2 7.5-1z" fill="currentColor" stroke="currentColor" stroke-width="1.6" stroke-linejoin="round"/>`,
   crown: `<path d="M5.2 22.4L3.6 9.6l6.4 5L15 6.2l5 8.4 6.4-5-1.6 12.8z" fill="currentColor" stroke="currentColor" stroke-width="1.6" stroke-linejoin="round"/><rect x="5.2" y="22.6" width="19.6" height="3.4" rx="1.6" fill="currentColor"/>`,
   person: `<circle cx="15" cy="10" r="5" fill="currentColor"/><path d="M5.6 25.4c.6-5 4.5-8.2 9.4-8.2s8.8 3.2 9.4 8.2z" fill="currentColor"/>`,
+  shield: `<path d="M15 3.5c3.4 2 6.6 2.8 10 2.8 0 9.4-2.8 15.6-10 20.2C7.8 21.9 5 15.7 5 6.3c3.4 0 6.6-.8 10-2.8z" fill="currentColor" stroke="currentColor" stroke-width="1.6" stroke-linejoin="round"/><path d="M15 7.6v15" stroke="var(--glyph-cut, #fff4d6)" stroke-width="2" stroke-linecap="round" opacity=".55"/>`,
+  magnet: `<path d="M7.5 4.5h5v10a2.5 2.5 0 0 0 5 0v-10h5v10a7.5 7.5 0 0 1-15 0z" fill="currentColor" stroke="currentColor" stroke-width="1.4" stroke-linejoin="round"/><path d="M7.5 4.5h5v4h-5zM17.5 4.5h5v4h-5z" fill="var(--glyph-cut, #fff4d6)" opacity=".85"/>`,
+  doubleStar: `<path d="M11.5 4.5l2.4 5 5.4.8-3.9 3.8.9 5.4-4.8-2.6-4.8 2.6.9-5.4-3.9-3.8 5.4-.8z" fill="currentColor" stroke="currentColor" stroke-width="1.4" stroke-linejoin="round"/><path d="M21.5 15.5l1.6 3.3 3.6.5-2.6 2.5.6 3.6-3.2-1.7-3.2 1.7.6-3.6-2.6-2.5 3.6-.5z" fill="currentColor" stroke="currentColor" stroke-width="1.2" stroke-linejoin="round"/>`,
+  arrow: `<path d="M15 3l9 12h-5.5v12h-7V15H6z" fill="currentColor" stroke="currentColor" stroke-width="1.4" stroke-linejoin="round"/>`,
 } as const;
 
 export type GlyphName = keyof typeof GLYPHS;

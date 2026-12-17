@@ -105,6 +105,11 @@ const snapshot = async () => {
       objects++;
       if (o.geometry) geos.add(o.geometry.uuid);
     });
+    // Everything the game owns that can be drawn: the scene plus pooled objects that are attached
+    // only while in use (the player's other fruit models, Phase 4's near-opponent rigs).
+    const owned = new Set(geos);
+    const pooled = [...(g.player.allRoots ?? []), ...(g.botVisuals?.allRigRoots ?? [])];
+    for (const root of pooled) root.traverse((o) => o.geometry && owned.add(o.geometry.uuid));
     const mem = g.gfx.renderer.info.memory;
     return {
       listeners: window.__listeners().live,
@@ -112,6 +117,7 @@ const snapshot = async () => {
       objects,
       geometries: mem.geometries,
       sceneGeometries: geos.size,
+      ownedGeometries: owned.size,
       textures: mem.textures,
       programs: g.gfx.renderer.info.programs.length,
       heapMB: +(performance.memory.usedJSHeapSize / 1048576).toFixed(1),
@@ -222,8 +228,9 @@ await sleep(1200);
 const t0 = Date.now();
 await page.click('.menu__play');
 const startedState = await state();
-const reached = await waitState('playing', 4000);
-check('Play starts a camera transition, then gameplay', startedState === 'starting' && reached, { startedState, ms: Date.now() - t0 });
+const counted = await waitState('countdown', 4000);
+const reached = await waitState('playing', 6000);
+check('Play starts a camera transition, a 3-2-1 countdown, then gameplay', startedState === 'starting' && counted && reached, { startedState, counted, ms: Date.now() - t0 });
 await sleep(300);
 check('HUD shows pause button and current fruit', (await visible('.hud__pause')) && (await page.textContent('.kf-fruit__name')) === 'Cherry');
 check('menu hidden during play', !(await visible('.menu__play')));
@@ -279,7 +286,7 @@ check('closing Settings returns to the pause menu', (await visible('.pause .kf-p
 
 // Restart
 await page.click('.pause .kf-btn--gold');
-await waitState('playing', 3000);
+await waitState('playing', 6000);
 await sleep(300);
 const r = await pos();
 check('Restart resets the cherry to the start, facing the platform', Math.abs(r.x - 0.4) < 0.05 && Math.abs(r.z - 12.4) < 0.05 && Math.abs(r.heading - 3.14) < 0.05, r);
@@ -301,12 +308,12 @@ await sleep(1500);
 // growth across the following cycles.
 const cycle = async () => {
   await page.click('.menu__play');
-  await waitState('playing', 4000);
+  await waitState('playing', 9000);
   await holdKey('KeyD', 250);
   await page.keyboard.press('Escape');
   await sleep(200);
   await page.click('.pause .kf-btn--gold'); // restart
-  await waitState('playing', 3000);
+  await waitState('playing', 6000);
   await page.click('.hud__pause');
   await sleep(200);
   await page.click('.pause .kf-btn--cream:has-text("Settings")');
@@ -331,17 +338,18 @@ check('no event-listener growth across cycles', after.listeners === base.listene
 check('no DOM node growth across cycles', after.dom === base.dom, { base: base.dom, after: after.dom });
 check('no scene object growth across cycles', after.objects === base.objects, { base: base.objects, after: after.objects });
 // GPU geometry uploads are lazy (a mesh uploads the first time it is on screen), so the upload
-// count may still creep toward the number of geometries in the scene; it must never exceed
-// it (plus the post-processing full-screen quads), and the scene's own set must not grow.
+// count may still creep toward the number of geometries the game owns (scene + pooled models);
+// it must never exceed it (plus the post-processing full-screen quads), and neither set may grow.
 check(
   'no GPU resource growth (geometries bounded by the scene, textures and programs constant)',
   after.sceneGeometries === base.sceneGeometries &&
-    after.geometries <= after.sceneGeometries + 4 &&
+    after.ownedGeometries === base.ownedGeometries &&
+    after.geometries <= after.ownedGeometries + 4 &&
     after.textures === base.textures &&
     after.programs === base.programs,
   {
-    base: { uploaded: base.geometries, scene: base.sceneGeometries, textures: base.textures, programs: base.programs },
-    after: { uploaded: after.geometries, scene: after.sceneGeometries, textures: after.textures, programs: after.programs },
+    base: { uploaded: base.geometries, scene: base.sceneGeometries, owned: base.ownedGeometries, textures: base.textures, programs: base.programs },
+    after: { uploaded: after.geometries, scene: after.sceneGeometries, owned: after.ownedGeometries, textures: after.textures, programs: after.programs },
   },
 );
 check('JS heap stable across cycles (< 3 MB growth)', after.heapMB - base.heapMB < 3, { base: base.heapMB, after: after.heapMB });

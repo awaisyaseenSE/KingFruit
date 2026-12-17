@@ -125,24 +125,52 @@ export interface LeaderboardEntry {
   name: string;
   score: number;
   isPlayer?: boolean;
+  /** Evolution stage (0..5), shown as a small level chip. */
+  stage?: number;
+  /** Accent colour dot. */
+  color?: string;
+  /** Currently holding the Golden Crown. */
+  crown?: boolean;
+  /** Displayed rank (defaults to the row position). */
+  rank?: number;
 }
 
-/** Compact ranked list (crown holder at the top). (Prepared for a later phase.) */
+/** Compact ranked list. Rows are reused; only changed text is written. */
 export class Leaderboard {
   readonly el: HTMLOListElement;
+  private rows: Array<{ li: HTMLLIElement; rank: HTMLSpanElement; dot: HTMLSpanElement; name: HTMLSpanElement; lv: HTMLSpanElement; score: HTMLSpanElement; key: string }> = [];
 
   constructor() {
     this.el = h('ol', 'kf-board');
   }
 
   set(entries: LeaderboardEntry[]): void {
-    const rows = entries.map((e, i) => {
-      const li = h('li', `kf-board__row${e.isPlayer ? ' is-player' : ''}${i === 0 ? ' is-first' : ''}`);
-      const rank = h('span', 'kf-board__rank', i === 0 ? fromHtml(glyph('crown')) : String(i + 1));
-      li.append(rank, h('span', 'kf-board__name', e.name), h('span', 'kf-board__score', formatNumber(e.score)));
-      return li;
+    while (this.rows.length < entries.length) {
+      const rank = h('span', 'kf-board__rank');
+      const dot = h('span', 'kf-board__dot');
+      const name = h('span', 'kf-board__name');
+      const lv = h('span', 'kf-board__lv');
+      const score = h('span', 'kf-board__score');
+      const li = h('li', 'kf-board__row', rank, dot, name, lv, score);
+      this.el.append(li);
+      this.rows.push({ li, rank, dot, name, lv, score, key: '' });
+    }
+    this.rows.forEach((r, i) => {
+      const e = entries[i];
+      r.li.hidden = !e;
+      if (!e) return;
+      const rank = e.rank ?? i + 1;
+      const key = `${rank}|${e.name}|${e.score}|${e.stage}|${e.crown}|${e.isPlayer}|${e.color}`;
+      if (key === r.key) return;
+      r.key = key;
+      r.li.className = `kf-board__row${e.isPlayer ? ' is-player' : ''}${rank === 1 ? ' is-first' : ''}${e.crown ? ' has-crown' : ''}`;
+      if (e.crown) r.rank.innerHTML = glyph('crown');
+      else r.rank.textContent = String(rank);
+      r.dot.style.background = e.color ?? 'transparent';
+      r.name.textContent = e.name;
+      r.lv.textContent = e.stage !== undefined ? `Lv${e.stage + 1}` : '';
+      r.score.textContent = formatNumber(e.score);
     });
-    this.el.replaceChildren(...rows);
   }
 }
 

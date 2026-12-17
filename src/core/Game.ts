@@ -22,6 +22,15 @@ import { COLLECTIBLES, MAX_STAGE, Progression, STAGES, type CollectibleKind } fr
 import { Collectibles } from '../gameplay/Collectibles';
 import { Effects } from '../gameplay/Effects';
 import { EvolutionSequence } from '../gameplay/EvolutionSequence';
+import { Match, type MatchEvent } from '../gameplay/Match';
+import { BotVisuals, type BotRenderState } from '../gameplay/BotVisuals';
+import { PowerUps } from '../gameplay/PowerUps';
+import { CrownObjective } from '../gameplay/CrownObjective';
+import { BotBrain } from '../gameplay/BotBrain';
+import { ABSORB, CROWN, MATCH, POWERUPS } from '../gameplay/MatchConfig';
+import { canAbsorb, createParticipant, resetParticipant, type Participant } from '../gameplay/Participant';
+import { MatchHud, type TagData } from '../ui/MatchHud';
+import { ResultsScreen } from '../ui/Results';
 
 declare const __APP_VERSION__: string;
 
@@ -33,6 +42,8 @@ declare const __APP_VERSION__: string;
  *              └───── (veil) main menu ────┘     restart: paused → (veil) → playing
  *
  * Phase 3 gameplay: collect fruit → XP → evolve through six fruits (see gameplay/Evolution.ts).
+ * Phase 4: every Play / Restart / Play Again starts a competitive `Match` (bots, absorption,
+ * power-ups, Golden Crown, clock, results). Flow: starting → countdown → playing → results.
  * Collection, evolution, effects and HUD timers all run on game time inside `tick`, so pausing
  * (which stops ticking) freezes them; `resetSession` resets every one of them.
  *
@@ -41,7 +52,8 @@ declare const __APP_VERSION__: string;
  * the gameplay `FollowCamera`. Screens are built once and only shown or hidden, so restarting
  * or returning to the menu never duplicates entities or event listeners.
  */
-export type FlowState = 'loading' | 'menu' | 'starting' | 'playing' | 'paused' | 'transition';
+export type FlowState = 'loading' | 'menu' | 'starting' | 'countdown' | 'playing' | 'paused' | 'results' | 'transition';
+const FLOW_STATES: FlowState[] = ['loading', 'menu', 'starting', 'countdown', 'playing', 'paused', 'results', 'transition'];
 
 const START_DURATION = 1.65;
 const easeInOutCubic = (t: number): number => (t < 0.5 ? 4 * t * t * t : 1 - (-2 * t + 2) ** 3 / 2);
@@ -71,10 +83,32 @@ export class Game {
   private effects!: Effects;
   private readonly evolution = new EvolutionSequence();
   private readonly tmpVec = new THREE.Vector3();
+  private readonly tmpZero = new THREE.Vector3();
   /** Debug/screenshot "photo mode": fixed camera position and target relative to the player. */
   debugPhoto: { offset: THREE.Vector3; lookHeight: number; target?: THREE.Vector3 } | null = null;
   /** Debug/test only: world-space movement intent (x, z) used instead of input while playing. */
   debugIntent: { x: number; z: number } | null = null;
+  /** Debug/test only: run this many fixed 1/60 s ticks per rendered frame (match simulations). */
+  debugTimeScale = 1;
+  /** Debug/test only: let the AI brain drive the player (match simulations). */
+  debugAutopilot: BotBrain | null = null;
+
+  // Phase 4: competitive match
+  match!: Match;
+  private playerP!: Participant;
+  private botVisuals!: BotVisuals;
+  private powerups!: PowerUps;
+  private crown!: CrownObjective;
+  private matchHud!: MatchHud;
+  private readonly results: ResultsScreen;
+  private botStates: BotRenderState[] = [];
+  private readonly tags: TagData[] = [];
+  private standingsIn = 0;
+  private arrowTop = 0;
+  private lastTick = -1;
+  private flowBeforePause: FlowState = 'playing';
+  /** Bots per match on this device (fixed before each match). */
+  readonly botCount: number;
   private readonly timer = new THREE.Timer();
 
   // UI
@@ -134,6 +168,15 @@ export class Game {
     this.settingsPanel = new SettingsPanel(uiRoot, this.settings, this.quality.tier, detectTier(), this.audio);
     this.settingsPanel.onClose = () => this.onSettingsClosed();
     this.soon = new ComingSoonPanel(uiRoot);
+    this.results = new ResultsScreen(uiRoot, {
+      playAgain: () => void this.restart(),
+      mainMenu: () => void this.returnToMenu(),
+    });
+    this.matchHud = new MatchHud(this.hud.root, this.hud.topCenter, this.hud.topRight, this.hud.underXp);
+    // `?bots=N` (debug only) overrides the tier's opponent count; 0 runs a solo session for tests.
+    const qBotsRaw = new URLSearchParams(location.search).get('bots');
+    const qBots = qBotsRaw === null || qBotsRaw === '' ? NaN : Number(qBotsRaw);
+    this.botCount = this.debug && Number.isInteger(qBots) && qBots >= 0 ? Math.min(12, qBots) : MATCH.bots[this.quality.tier];
     this.veil = new Veil(uiRoot);
 
     // One delegated listener plays every UI sound (buttons carry `data-sound`).
@@ -180,7 +223,7 @@ export class Game {
 
     this.loading.setProgress(0.84, 'Scattering fruit');
     await new Promise((r) => requestAnimationFrame(r));
-    this.collectibles = new Collectibles(this.world.collisions, this.world.plan);
+    this.collectibles = new Collectibles(this.world.collisions, this.world.plan, MATCH.fruitBase + MATCH.fruitPerParticipant * 13);
     this.scene.add(this.collectibles.object);
     const tier = this.quality.tier;
     this.effects = new Effects(tier === 'low' ? 160 : tier === 'medium' ? 240 : 320);
@@ -188,10 +231,35 @@ export class Game {
     this.effects.reduceMotion = this.settings.get().reduceMotion;
     this.scene.add(this.effects.object);
 
-    this.loading.setProgress(0.86, 'Waking up the fruit friends');
-    await this.player.build((i, n) => this.loading.setProgress(0.86 + (i / n) * 0.08, 'Waking up the fruit friends'));
+    this.loading.setProgress(0.84, 'Waking up the fruit friends');
+    await this.player.build((i, n) => this.loading.setProgress(0.84 + (i / n) * 0.05, 'Waking up the fruit friends'));
     this.scene.add(this.player.root);
     this.controller = new CharacterController(this.world.collisions, STAGES[0].collisionRadius);
+
+    // Phase 4: rivals, power-ups and the Golden Crown.
+    this.loading.setProgress(0.89, 'Inviting rival fruit');
+    const rigs = tier === 'low' ? 1 : tier === 'medium' ? 2 : 3;
+    this.botVisuals = new BotVisuals(12, rigs, tier !== 'low');
+    this.botVisuals.nearDistance = tier === 'low' ? 11 : tier === 'medium' ? 14 : 17;
+    await this.botVisuals.build((i, n) => this.loading.setProgress(0.89 + (i / n) * 0.04, 'Inviting rival fruit'));
+    this.scene.add(this.botVisuals.object);
+    this.powerups = new PowerUps(this.collectibles.points);
+    this.scene.add(this.powerups.object);
+    this.crown = new CrownObjective(this.world.crownAnchor);
+    this.crown.arrival = CROWN.arrivalTime;
+    this.scene.add(this.crown.object);
+    this.playerP = createParticipant(0, 'You', true, '#fff4d6', null, this.controller, this.progression);
+    this.match = new Match(this.playerP, 12, this.world.collisions, this.collectibles, this.powerups, this.crown);
+    this.botStates = this.match.participants.slice(1).map((p) => ({
+      id: p.id,
+      stage: 0,
+      visible: false,
+      pop: 1,
+      position: p.controller.position,
+      heading: 0,
+      anim: p.controller.anim,
+      hero: false,
+    }));
     this.evolution.onSwap = (to) => this.onEvolutionSwap(to);
     this.evolution.onEnd = () => this.onEvolutionEnd();
     this.resetSession('menu');
@@ -207,11 +275,16 @@ export class Game {
     // Pre-compile the fruits that aren't on screen yet so evolving never hitches.
     const staging = new THREE.Group();
     const hidden = this.player.allRoots.filter((r) => !r.parent);
-    staging.add(...hidden);
+    staging.add(...hidden, ...this.botVisuals.allRigRoots);
     staging.position.copy(this.controller.position);
     staging.updateMatrixWorld(true);
+    this.crown.object.visible = true;
+    this.powerups.object.traverse((o) => (o.visible = true));
     await this.gfx.renderer.compileAsync(staging, this.cam.camera, this.scene);
-    staging.remove(...hidden);
+    await this.gfx.renderer.compileAsync(this.scene, this.cam.camera);
+    staging.remove(...hidden, ...this.botVisuals.allRigRoots);
+    this.crown.reset();
+    this.powerups.reset(1, 0);
     this.gfx.render(this.scene, this.cam.camera);
     this.loading.setProgress(1, 'Ready');
 
@@ -220,7 +293,7 @@ export class Game {
     this.gfx.renderer.setAnimationLoop(() => this.frame());
 
     if (this.debug) {
-      (window as unknown as { __kf: unknown }).__kf = { game: this, THREE };
+      (window as unknown as { __kf: unknown }).__kf = { game: this, THREE, BotBrain };
       if (new URLSearchParams(location.search).has('holdloading')) {
         // Screenshot helper: keep the loading screen up until released.
         await new Promise<void>((r) => ((window as unknown as { __kfRelease: () => void }).__kfRelease = r));
@@ -244,7 +317,7 @@ export class Game {
   private setFlow(state: FlowState): void {
     this.flow = state;
     const cls = this.uiRoot.classList;
-    for (const s of ['loading', 'menu', 'starting', 'playing', 'paused', 'transition']) cls.toggle(`is-${s}`, s === state);
+    for (const s of FLOW_STATES) cls.toggle(`is-${s}`, s === state);
     this.input.setEnabled(state === 'playing');
     // Gameplay keys (Space) must never activate a UI button that still has focus.
     if (state === 'playing') (document.activeElement as HTMLElement | null)?.blur?.();
@@ -269,17 +342,36 @@ export class Game {
     this.startT = 0;
     this.startJump = true;
     this.freshSession = true;
+    this.beginMatch();
   }
 
+  /** Start a fresh competitive match (bots placed, 3-2-1 countdown armed). */
+  private beginMatch(): void {
+    const q = new URLSearchParams(location.search).get('seed');
+    const seed = this.debug && q ? Number(q) : (Math.random() * 1e9) | 0;
+    this.match.start(seed, this.botCount);
+    this.matchHud.reset();
+    this.results.hide();
+    this.botVisuals.reset();
+    this.effects.clearShields();
+    this.lastTick = -1;
+    this.standingsIn = 0;
+    for (const b of this.botStates) b.hero = false;
+  }
+
+  /** After the camera arrives: show the HUD and run the 3-2-1 countdown. */
   private enterPlaying(): void {
     this.camBlend = 1;
-    this.setFlow('playing');
-    this.hud.show(this.freshSession);
+    this.setFlow('countdown');
+    // In a match the 3-2-1 countdown is the intro, so the area title card is skipped.
+    this.hud.show(false);
+    if (this.freshSession) this.hud.resetHints();
     this.freshSession = false;
   }
 
   pause(): void {
-    if (this.flow !== 'playing') return;
+    if (this.flow !== 'playing' && this.flow !== 'countdown') return;
+    this.flowBeforePause = this.flow;
     this.setFlow('paused');
     this.hud.hide();
     this.pauseMenu.modal.open();
@@ -290,17 +382,19 @@ export class Game {
     this.settingsPanel.modal.close();
     this.pauseMenu.modal.close();
     this.timer.reset();
-    this.setFlow('playing');
+    this.setFlow(this.flowBeforePause);
     this.hud.show(false);
   }
 
   async restart(): Promise<void> {
-    if (this.flow !== 'paused' || this.busy) return;
+    if ((this.flow !== 'paused' && this.flow !== 'results') || this.busy) return;
     this.busy = true;
     this.pauseMenu.modal.close();
+    this.results.hide();
     this.setFlow('transition');
     await this.veil.in();
     this.resetSession('play');
+    this.beginMatch();
     this.renderNow();
     this.freshSession = true;
     this.enterPlaying();
@@ -309,9 +403,10 @@ export class Game {
   }
 
   async returnToMenu(): Promise<void> {
-    if (this.flow !== 'paused' || this.busy) return;
+    if ((this.flow !== 'paused' && this.flow !== 'results') || this.busy) return;
     this.busy = true;
     this.pauseMenu.modal.close();
+    this.results.hide();
     this.setFlow('transition');
     await this.veil.in();
     this.resetSession('menu');
@@ -334,6 +429,14 @@ export class Game {
     this.controller.speedScale = 1;
     this.collectibles.reset();
     this.effects.clear();
+    this.effects.clearShields();
+    this.match.stop();
+    resetParticipant(this.playerP);
+    this.botVisuals.reset();
+    this.powerups.reset(1, 0);
+    this.matchHud.reset();
+    this.player.root.visible = true;
+    this.player.root.scale.setScalar(1);
     this.hud.resetFeedback();
     this.updateHud();
     this.player.resetPose();
@@ -361,7 +464,7 @@ export class Game {
   private onBackKey(): void {
     if (this.soon.modal.isOpen) return this.soon.modal.close();
     if (this.settingsPanel.isOpen) return this.settingsPanel.close();
-    if (this.flow === 'playing') this.pause();
+    if (this.flow === 'playing' || this.flow === 'countdown') this.pause();
     else if (this.flow === 'paused') this.resume();
   }
 
@@ -410,7 +513,12 @@ export class Game {
     }
     this.needsRender = false;
     this.timer.update();
-    const dt = Math.min(this.timer.getDelta(), 1 / 20);
+    let dt = Math.min(this.timer.getDelta(), 1 / 20);
+    if (this.debugTimeScale > 1) {
+      // Simulation mode: several fixed steps per rendered frame.
+      for (let i = 0; i < this.debugTimeScale - 1 && (this.flow === 'playing' || this.flow === 'countdown'); i++) this.tick(1 / 60);
+      dt = 1 / 60;
+    }
     this.tick(dt);
     this.gfx.render(this.scene, this.cam.camera);
 
@@ -458,12 +566,25 @@ export class Game {
     this.player.shake = evo.shake;
     this.controller.speedScale = evo.speed;
 
-    const bot = playing ? this.debugIntent : null;
-    this.controller.update(dt, {
-      x: bot ? bot.x : r.x * move.x + f.x * move.y,
-      z: bot ? bot.z : r.y * move.x + f.y * move.y,
-      jump,
-    });
+    // Speed Boost applies to the player exactly as to bots.
+    this.controller.speedScale = evo.speed * (this.match ? this.match.speedFactor(this.playerP) : 1);
+    let ix = r.x * move.x + f.x * move.y;
+    let iz = r.y * move.x + f.y * move.y;
+    if (playing && this.debugIntent) {
+      ix = this.debugIntent.x;
+      iz = this.debugIntent.z;
+    }
+    if (playing && this.debugAutopilot) {
+      const a = this.debugAutopilot.update(dt, this.botWorldView());
+      ix = a.x;
+      iz = a.z;
+      jump ||= a.jump;
+    }
+    if (!this.playerP.alive || this.flow === 'countdown' || this.flow === 'results') {
+      ix = iz = 0;
+      jump = false;
+    }
+    this.controller.update(dt, { x: ix, z: iz, jump });
     if (playing && this.input.hasMoved) this.hud.hideHints();
 
     if (this.flow === 'menu') {
@@ -477,6 +598,8 @@ export class Game {
     const pos = this.controller.position;
     this.player.root.position.copy(pos);
     this.player.root.rotation.y = this.controller.heading;
+    this.player.root.visible = this.playerP.pop > 0.01;
+    this.player.root.scale.setScalar(Math.max(0.001, this.playerP.pop));
     if (evo.reveal >= 0) this.player.setReveal(easeOutBack(evo.reveal));
     this.player.update(dt, this.controller.anim);
     globalUniforms.uPlayerPos.value.copy(pos);
@@ -484,7 +607,12 @@ export class Game {
     this.updateGameplay(dt, time, playing);
 
     this.world.update(dt, time, pos);
-    this.cam.update(dt, pos, this.controller.velocity);
+    if (this.flow === 'results' && this.match.result) {
+      // Results: slowly orbit the winner.
+      const w = this.match.participants[this.match.result.winner];
+      this.cam.yaw += dt * 0.22;
+      this.cam.update(dt, w.controller.position, this.tmpZero);
+    } else this.cam.update(dt, pos, this.controller.velocity);
     this.applyCameraBlend(time);
     if (this.debugPhoto) {
       const c = this.cam.camera;
@@ -503,33 +631,354 @@ export class Game {
   /* Collection & evolution                                              */
   /* ================================================================== */
 
-  /** Collectibles, XP, evolution triggers and effects (runs every tick, on game time). */
+  /**
+   * Match, collectibles, power-ups, crown, evolution triggers, bot rendering, effects and HUD
+   * (runs every tick, on game time; nothing here runs while paused).
+   */
   private updateGameplay(dt: number, time: number, playing: boolean): void {
     const pos = this.controller.position;
-    const stage = STAGES[this.player.stage];
-    const events = this.collectibles.update(dt, time, pos, stage.collectRadius, 1.3 * stage.scale, playing);
-    for (const ev of events) this.onCollect(ev.kind, ev.position);
-    if (events.length) this.updateHud();
+    const inMatch = this.flow === 'countdown' || this.flow === 'playing';
+    if (inMatch && this.match.state !== 'idle') {
+      const events = this.match.update(dt, time);
+      for (const ev of events) this.onMatchEvent(ev);
+    } else if (this.flow !== 'results') {
+      // Menu / camera fly-in: fruit and power-ups keep floating, nobody collects.
+      this.collectibles.update(dt, time, [], pos, false);
+      this.powerups.update(dt, time, [], pos, false);
+    }
 
-    // One evolution at a time; a pending one starts as soon as the previous finishes.
-    if (playing && !this.evolution.active && this.progression.pendingStage >= 0) {
+    // The player's evolution: one at a time; a pending one starts when the previous finishes.
+    if (playing && !this.evolution.active && this.progression.pendingStage >= 0 && this.playerP.alive) {
       this.evolution.start(this.progression.stage, this.progression.pendingStage, this.settings.get().reduceMotion);
     }
 
+    const stage = STAGES[this.player.stage];
     const size = stage.scale;
     const evo = this.evolution.frame;
     if (this.evolution.active) {
       this.effects.setGlow(pos, 0.75 * size, 1.45 * size, evo.glow * 0.8);
       if (evo.charge > 0) this.effects.charge(pos, 0.7 * size, evo.charge, dt);
     }
-    if (this.player.stage === MAX_STAGE && (playing || this.flow === 'starting')) this.effects.royalMotes(pos, 0.8 * size, dt);
+    if (this.player.stage === MAX_STAGE && this.playerP.alive && (playing || this.flow === 'starting')) this.effects.royalMotes(pos, 0.8 * size, dt);
     this.collectibles.forEachGolden((p, lift) => this.effects.goldenGlint(p, lift));
+
+    // Crown: follow its holder.
+    const holder = this.crown.state === 'held' ? this.match.participants[this.crown.holder] : null;
+    this.crown.update(dt, time, holder ? holder.controller.position : null, holder ? 1.45 * STAGES[holder.progression.stage].scale : 0);
+
+    // Bots, shields and power-up trails.
+    this.updateBots(dt, time);
     this.effects.update(dt);
     this.hud.update(dt);
+    this.matchHud.update(dt);
+    if (this.match.state !== 'idle') this.updateMatchHud(dt);
   }
 
-  private onCollect(kind: CollectibleKind, at: THREE.Vector3): void {
-    const xp = this.progression.add(kind);
+  private updateBots(dt: number, time: number): void {
+    const camPos = this.cam.camera.position;
+    const ps = this.match.participants;
+    for (const b of this.botStates) {
+      const p = ps[b.id];
+      const inMatch = p.id <= this.match.botCount && this.match.state !== 'idle';
+      b.visible = inMatch && p.pop > 0.01;
+      b.stage = p.progression.stage;
+      b.pop = p.pop;
+      b.heading = p.controller.heading;
+      b.hero = this.flow === 'results' && this.match.result?.winner === p.id;
+    }
+    this.botVisuals.update(dt, time, camPos, this.botStates);
+    // Shields / spawn protection bubbles and power-up trails, for everyone in the match.
+    for (const p of this.match.state === 'idle' ? [] : this.match.active) {
+      const st = STAGES[p.progression.stage];
+      const r = st.collisionRadius * 1.25 + 0.15;
+      const h = 1.45 * st.scale;
+      const mode = !p.alive ? null : p.power.shield > 0 ? 'shield' : p.protectedFor > 0 ? 'protect' : null;
+      this.effects.setShield(p.id, p.controller.position, r, h, mode, time);
+      if (!p.alive || this.flow !== 'playing') continue;
+      const near = p.isPlayer || p.controller.position.distanceTo(camPos) < 30;
+      if (!near) continue;
+      if (p.power.speed > 0) this.effects.powerTrail(p.id, p.controller.position, h, 'speed', p.controller.anim.speedNorm > 0.3, dt);
+      if (p.power.double > 0) this.effects.powerTrail(p.id + 100, p.controller.position, h, 'double', true, dt);
+    }
+    if (this.match.state === 'idle') this.effects.clearShields();
+  }
+
+  private botWorldView() {
+    return {
+      now: this.match.elapsed,
+      participants: this.match.participants,
+      collectibles: this.collectibles,
+      powerups: this.powerups.list(),
+      crown: { state: this.crown.state, holder: this.crown.holder, x: this.crown.home.x, z: this.crown.home.z },
+      collisions: this.world.collisions,
+    };
+  }
+
+  /** Screen position of a world point (CSS px); `z > 1` means behind the camera. */
+  private toScreen(v: THREE.Vector3): { x: number; y: number; behind: boolean } {
+    const p = this.tmpVec.copy(v).project(this.cam.camera);
+    return { x: ((p.x + 1) / 2) * window.innerWidth, y: ((1 - p.y) / 2) * window.innerHeight, behind: p.z > 1 };
+  }
+
+  private onMatchEvent(ev: MatchEvent): void {
+    const ps = this.match.participants;
+    const me = this.playerP;
+    const camPos = this.cam.camera.position;
+    switch (ev.type) {
+      case 'go':
+        this.setFlow('playing');
+        this.audio.playGame('go');
+        this.matchHud.tipOnce('grow', 'Collect fruit to grow. Bigger fruit can absorb smaller ones, so watch the rings!');
+        break;
+      case 'collect': {
+        const p = ps[ev.who];
+        if (p.isPlayer) this.onCollect(ev.kind, ev.pos, ev.xp);
+        else {
+          this.botVisuals.cheer(p.id, 0.6);
+          if (ev.pos.distanceTo(camPos) < 28) this.effects.collect(ev.pos, COLLECTIBLES[ev.kind].color, ev.kind === 'golden');
+        }
+        if (p.isPlayer) this.updateHud();
+        break;
+      }
+      case 'evolve': {
+        const p = ps[ev.who];
+        const st = STAGES[ev.stage];
+        if (p.controller.position.distanceTo(camPos) < 40) this.effects.burst(p.controller.position, 0.7 * st.scale, st.color);
+        if (ev.stage === MAX_STAGE) this.matchHud.showToast(`<b>${p.name}</b> became <b>King Watermelon</b>!`, 'gold');
+        break;
+      }
+      case 'absorb': {
+        const a = ps[ev.attacker];
+        const v = ps[ev.victim];
+        const color = STAGES[v.progression.stage].color;
+        this.effects.absorbBurst(ev.pos, color, 0.7 * STAGES[v.progression.stage].scale);
+        if (a.isPlayer) {
+          this.audio.playGame('absorb');
+          this.player.cheer(1.3);
+          this.matchHud.showToast(`You absorbed <b>${v.name}</b>! <span class="plus">+${ev.reward} XP</span>`, 'green');
+          const sp = this.toScreen(ev.pos);
+          if (!sp.behind) this.hud.floatXp(sp.x, sp.y, ev.reward, '#8dd94a', true);
+          this.updateHud();
+        } else if (v.isPlayer) {
+          this.audio.playGame('absorbed');
+          this.matchHud.showToast(`<b>${a.name}</b> absorbed you! <span class="minus">−${ev.lost} XP</span> · respawning…`, 'red', 3);
+          this.updateHud();
+        } else {
+          this.botVisuals.cheer(a.id, 1.2);
+          if (ev.pos.distanceTo(camPos) < 25) this.audio.playGame('absorb');
+        }
+        break;
+      }
+      case 'respawn':
+        if (ps[ev.who].isPlayer) {
+          this.cam.reset(this.cam.yaw);
+          this.player.resetPose();
+          this.matchHud.showToast('Back in the garden. You are protected for a moment.', 'cream');
+        }
+        break;
+      case 'powerup': {
+        const p = ps[ev.who];
+        const cfg = POWERUPS[ev.kind];
+        if (p.isPlayer || ev.pos.distanceTo(camPos) < 28) this.effects.collect(ev.pos, cfg.color, true);
+        if (p.isPlayer) {
+          this.audio.playGame('powerup');
+          this.matchHud.showToast(`<b>${cfg.name}</b>${ev.refreshed ? ' refreshed' : '!'}`, 'cream', 1.8);
+          this.matchHud.tipOnce(`pu-${ev.kind}`, cfg.tip);
+          this.player.cheer(1);
+        }
+        break;
+      }
+      case 'powerupEnd':
+        break;
+      case 'crownSpawn':
+        this.audio.playGame('crownSpawn');
+        this.matchHud.showToast(`The <b>Golden Crown</b> is descending on the Royal Platform! It lands in ${CROWN.arrivalTime} seconds.`, 'gold', 3.6);
+        this.matchHud.tipOnce('crown', 'Only King Watermelons can claim the Golden Crown. Hold it for 20 seconds to win!');
+        break;
+      case 'crownCapture': {
+        const p = ps[ev.who];
+        this.audio.playGame('crownCapture');
+        this.effects.burst(p.controller.position, 0.9 * STAGES[MAX_STAGE].scale, '#ffc83d');
+        this.matchHud.showToast(p.isPlayer ? 'You claimed the <b>Golden Crown</b>! Keep it for 20 seconds!' : `<b>${p.name}</b> claimed the Golden Crown!`, 'gold', 3);
+        if (!p.isPlayer && me.progression.stage === MAX_STAGE) this.matchHud.tipOnce('steal', 'Stay pressed against the crown holder to steal the crown.');
+        break;
+      }
+      case 'crownSteal': {
+        const to = ps[ev.to];
+        const from = ps[ev.from];
+        this.audio.playGame(from.isPlayer ? 'crownLost' : 'crownSteal');
+        this.effects.burst(to.controller.position, 0.9 * STAGES[MAX_STAGE].scale, '#ffc83d');
+        this.matchHud.showToast(to.isPlayer ? 'You stole the <b>Golden Crown</b>!' : from.isPlayer ? `<b>${to.name}</b> stole your crown!` : `<b>${to.name}</b> stole the crown from <b>${from.name}</b>!`, to.isPlayer ? 'green' : from.isPlayer ? 'red' : 'gold', 2.6);
+        break;
+      }
+      case 'crownReturn':
+        this.matchHud.showToast('The Golden Crown returned to the Royal Platform.', 'gold');
+        break;
+      case 'end':
+        this.onMatchEnd();
+        break;
+    }
+  }
+
+  private onMatchEnd(): void {
+    const r = this.match.result!;
+    this.setFlow('results');
+    this.evolution.cancel();
+    this.effects.setGlow(this.controller.position, 1, 1, 0);
+    const won = r.winner === this.playerP.id;
+    this.audio.playGame(won ? 'victory' : 'defeat');
+    const w = this.match.participants[r.winner];
+    this.effects.confetti(w.controller.position, 1.2 * STAGES[w.progression.stage].scale);
+    this.cam.reset(this.cam.yaw);
+    this.matchHud.setMeter(null, 0);
+    this.results.show(r, this.playerP.id);
+  }
+
+  /** Per-frame HUD data: clock, crown, standings, power-ups, name tags, meters, arrow. */
+  private updateMatchHud(dt: number): void {
+    const m = this.match;
+    const me = this.playerP;
+    const ps = m.active;
+    this.matchHud.setClock(m.state === 'countdown' ? MATCH.duration : m.remaining, true);
+    this.matchHud.setCountdown(m.state === 'countdown' ? m.countdown : this.flow === 'playing' && m.elapsed < 0.8 ? 0 : -1, (m.state === 'countdown' && this.flow === 'countdown') || (this.flow === 'playing' && m.elapsed < 0.8));
+    if (m.state === 'countdown' && this.flow === 'countdown') {
+      const n = Math.ceil(m.countdown);
+      if (n !== this.lastTick) {
+        this.lastTick = n;
+        this.audio.playGame('countdown');
+      }
+    }
+    this.matchHud.setPowers(me.power);
+
+    // Crown objective.
+    const c = this.crown;
+    const lands = this.match.crownLandsIn;
+    if (c.state === 'idle' && lands > 0) this.matchHud.setObjective(`The Golden Crown lands in ${Math.ceil(lands)}s · Kings only`, 1 - lands / CROWN.arrivalTime, lands, 'spawn');
+    else if (c.state === 'idle') this.matchHud.setObjective('Claim the Golden Crown on the Royal Platform · Kings only', -1, 0, 'spawn');
+    else if (c.state === 'held') {
+      const h = m.participants[c.holder];
+      const left = CROWN.defenseTime - c.defense;
+      this.matchHud.setObjective(h.isPlayer ? 'Defend the crown!' : `${h.name} has the crown`, c.defense / CROWN.defenseTime, left, h.isPlayer ? 'mine' : 'held');
+      const tick = Math.ceil(left);
+      if (left <= 5 && tick !== this.lastTick && this.flow === 'playing') {
+        this.lastTick = tick;
+        this.audio.playGame('defenseTick');
+      }
+    } else this.matchHud.setObjective('', -1, 0, 'idle');
+
+    // Standings (a few times per second).
+    this.standingsIn -= dt;
+    if (this.standingsIn <= 0) {
+      this.standingsIn = 0.3;
+      // Keep the crown arrow below the timer and crown objective (measured a few times per
+      // second, not per frame).
+      this.arrowTop = this.hud.topCenter.getBoundingClientRect().bottom;
+      const st = m.standings();
+      const mine = st.find((s) => s.isPlayer)!;
+      const top = st.slice(0, 5);
+      if (!top.some((s) => s.isPlayer)) top.push(mine);
+      this.matchHud.setStandings(
+        mine.rank,
+        st.length,
+        top.map((s) => ({
+          name: s.isPlayer ? 'You' : s.name,
+          score: s.xp,
+          isPlayer: s.isPlayer,
+          stage: s.stage,
+          rank: s.rank,
+          color: m.participants[s.id].color,
+          crown: c.state === 'held' && c.holder === s.id,
+        })),
+      );
+    }
+
+    // Name tags with danger / prey colours, and absorb / steal progress.
+    const camPos = this.cam.camera.position;
+    this.tags.length = 0;
+    const now = m.elapsed;
+    for (const p of ps) {
+      if (p.isPlayer) continue;
+      const st = STAGES[p.progression.stage];
+      const head = this.tmpTarget.copy(p.controller.position);
+      head.y += 1.5 * st.scale + 0.25;
+      const dist = head.distanceTo(camPos);
+      const sp = this.toScreen(head);
+      const onScreen = !sp.behind && sp.x > -40 && sp.x < window.innerWidth + 40 && sp.y > -20 && sp.y < window.innerHeight + 40;
+      const gap = p.progression.stage - me.progression.stage;
+      const relation = gap >= ABSORB.minStageGap ? 'danger' : -gap >= ABSORB.minStageGap ? 'prey' : 'equal';
+      let progress = 0;
+      if (me.absorbBy === p.id) progress = me.absorbProgress;
+      else if (p.absorbBy === me.id) progress = p.absorbProgress;
+      else if (c.state === 'held' && c.holder === me.id) progress = p.stealProgress;
+      this.tags.push({
+        id: p.id,
+        name: p.name,
+        x: sp.x,
+        y: sp.y,
+        visible: p.alive && onScreen && dist < 46 && this.flow !== 'results',
+        relation,
+        stage: p.progression.stage,
+        color: p.color,
+        crown: c.state === 'held' && c.holder === p.id,
+        progress,
+        dist,
+      });
+    }
+    this.matchHud.setTags(this.tags);
+
+    // Player meters and contextual tips.
+    const thief = c.state === 'held' && c.holder === me.id ? ps.reduce<Participant | null>((best, p) => (p.stealProgress > (best?.stealProgress ?? 0) ? p : best), null) : null;
+    if (me.absorbBy >= 0 && me.absorbProgress > 0) this.matchHud.setMeter('danger', me.absorbProgress, `Escape! ${m.participants[me.absorbBy].name} is absorbing you`);
+    else if (thief) this.matchHud.setMeter('danger', thief.stealProgress, `Hold on! ${thief.name} is stealing your crown`);
+    else if (c.state === 'held' && me.stealProgress > 0) this.matchHud.setMeter('steal', me.stealProgress, 'Stealing the crown…');
+    else {
+      const prey = ps.find((p) => p.absorbBy === me.id && p.absorbProgress > 0);
+      if (prey) this.matchHud.setMeter('absorb', prey.absorbProgress, `Absorbing ${prey.name}…`);
+      else this.matchHud.setMeter(null, 0);
+    }
+    if (this.flow === 'playing') {
+      for (const p of ps) {
+        if (p.isPlayer || !p.alive) continue;
+        const d = p.controller.position.distanceTo(me.controller.position);
+        if (d > 11) continue;
+        if (canAbsorb(p, me, now, ABSORB.minStageGap)) this.matchHud.tipOnce('danger', 'Red names are bigger than you and can absorb you. Run, or grab a Golden Shield!');
+        else if (canAbsorb(me, p, now, ABSORB.minStageGap)) this.matchHud.tipOnce('prey', 'Green names are smaller: stay pressed against them to absorb them for bonus XP.');
+      }
+      if (me.progression.stage === MAX_STAGE && c.state === 'idle') this.matchHud.tipOnce('claim', 'You are a King! Walk onto the Royal Platform to claim the Golden Crown.');
+    }
+
+    // Off-screen arrow toward the crown (or its holder).
+    let target: THREE.Vector3 | null = null;
+    if (c.state === 'idle') target = c.position;
+    else if (c.state === 'held' && c.holder !== me.id) target = c.position;
+    if (target && this.flow === 'playing') {
+      const sp = this.toScreen(target);
+      const W = window.innerWidth;
+      const H = window.innerHeight;
+      const margin = 56;
+      const top = Math.min(H * 0.5 - 40, Math.max(margin * 1.6, this.arrowTop + 34));
+      const bottom = H - margin * 1.6;
+      // On screen (even behind the top HUD, where its beam still shows): no arrow needed.
+      const inside = !sp.behind && sp.x > 0 && sp.x < W && sp.y > 0 && sp.y < H - margin;
+      if (inside) this.matchHud.setArrow(false);
+      else {
+        // Ray from the centre of the free area to the target, clamped to that area's edge.
+        const cx = W / 2;
+        const cy = (top + bottom) / 2;
+        let dx = sp.x - cx;
+        let dy = sp.y - cy;
+        if (sp.behind) {
+          dx = -dx;
+          dy = -dy;
+        }
+        const a = Math.atan2(dy, dx);
+        const k = Math.min((W / 2 - margin) / Math.abs(Math.cos(a) || 1e-3), ((bottom - top) / 2) / Math.abs(Math.sin(a) || 1e-3));
+        this.matchHud.setArrow(true, cx + Math.cos(a) * k, cy + Math.sin(a) * k, a + Math.PI / 2);
+      }
+    } else this.matchHud.setArrow(false);
+  }
+
+  private onCollect(kind: CollectibleKind, at: THREE.Vector3, xp: number): void {
     const golden = kind === 'golden';
     const cfg = COLLECTIBLES[kind];
     this.effects.collect(at, cfg.color, golden);
@@ -538,7 +987,7 @@ export class Game {
     this.player.cheer(golden ? 1.4 : 0.8);
     // Floating "+XP" above the pickup, in screen space.
     const v = this.tmpVec.copy(at).setY(at.y + 0.4).project(this.cam.camera);
-    if (v.z < 1) this.hud.floatXp(((v.x + 1) / 2) * window.innerWidth, ((1 - v.y) / 2) * window.innerHeight, xp, cfg.color, golden);
+    if (v.z < 1) this.hud.floatXp(((v.x + 1) / 2) * window.innerWidth, ((1 - v.y) / 2) * window.innerHeight, xp, this.playerP.power.double > 0 ? '#a259f0' : cfg.color, golden);
   }
 
   private onEvolutionSwap(to: number): void {
@@ -586,6 +1035,31 @@ export class Game {
       this.applyStage(to, true);
     }
     this.updateHud();
+  }
+
+  /** Debug/test: set any participant's stage (0 = player uses `debugSetStage`). */
+  debugParticipantStage(id: number, stage: number): void {
+    if (id === 0) return this.debugSetStage(stage);
+    const p = this.match.participants[id];
+    p.progression.xp = Math.max(p.progression.xp, STAGES[stage].xp);
+    p.progression.stage = stage;
+    this.match.applyStage(p);
+  }
+
+  /** Debug/test: put a bot somewhere, optionally without spawn protection. */
+  debugPlaceBot(id: number, x: number, z: number, heading = 0, protect = false): void {
+    const p = this.match.participants[id];
+    p.controller.spawn(new THREE.Vector3(x, 0, z), heading);
+    p.alive = true;
+    p.pop = 1;
+    p.protectedFor = protect ? ABSORB.spawnProtection : 0;
+  }
+
+  /** Debug/test: land the descending crown immediately. */
+  debugLandCrown(): void {
+    if (this.crown.state === 'inactive') this.crown.activate(this.match.elapsed);
+    this.crown.appearedAt = this.match.elapsed - CROWN.arrivalTime - 0.01;
+    this.crown.finishArrival();
   }
 
   /** Movement stats, collision radius and camera framing for a stage. */

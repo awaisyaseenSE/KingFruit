@@ -21,6 +21,8 @@ export interface CartoonEyeOptions {
   lashColor?: string;
   /** Mirror for the left/right eye so catchlights stay consistent. */
   side: 1 | -1;
+  /** Geometry detail multiplier (1 = full, ~0.4 = distant LOD). */
+  detail?: number;
 }
 
 const UPPER_THETA = Math.PI * 0.62;
@@ -35,12 +37,14 @@ export class CartoonEye {
 
   constructor(opts: CartoonEyeOptions) {
     const r = opts.radius;
+    const k = opts.detail ?? 1;
+    const seg = (n: number, min = 6) => Math.max(min, Math.round(n * k));
     this.root.name = 'CartoonEye';
     this.ball.scale.set(1, 1.16, 0.62);
     this.root.add(this.ball);
 
     const sclera = new THREE.Mesh(
-      new THREE.SphereGeometry(r, 40, 28),
+      new THREE.SphereGeometry(r, seg(40), seg(28)),
       new THREE.MeshPhysicalMaterial({
         color: '#fffdfb',
         roughness: 0.18,
@@ -53,7 +57,7 @@ export class CartoonEye {
 
     // Iris cap facing +Z with planar UVs so the painted disc maps cleanly.
     const capAngle = 0.78;
-    const irisGeo = new THREE.SphereGeometry(r * 1.006, 48, 16, 0, Math.PI * 2, 0, capAngle);
+    const irisGeo = new THREE.SphereGeometry(r * 1.006, seg(48), seg(16, 4), 0, Math.PI * 2, 0, capAngle);
     irisGeo.rotateX(Math.PI / 2);
     const pos = irisGeo.getAttribute('position') as THREE.BufferAttribute;
     const uv = irisGeo.getAttribute('uv') as THREE.BufferAttribute;
@@ -94,9 +98,9 @@ export class CartoonEye {
 
     // Eyelids (body-coloured shells) with a dark lash line on the upper edge.
     const lidR = r * 1.07;
-    const upper = new THREE.Mesh(new THREE.SphereGeometry(lidR, 40, 20, 0, Math.PI * 2, 0, UPPER_THETA), opts.lidMaterial);
+    const upper = new THREE.Mesh(new THREE.SphereGeometry(lidR, seg(40), seg(20, 5), 0, Math.PI * 2, 0, UPPER_THETA), opts.lidMaterial);
     const lash = new THREE.Mesh(
-      new THREE.TorusGeometry(lidR * Math.sin(UPPER_THETA), r * 0.075, 8, 48, Math.PI),
+      new THREE.TorusGeometry(lidR * Math.sin(UPPER_THETA), r * 0.075, seg(8, 4), seg(48), Math.PI),
       new THREE.MeshStandardMaterial({ color: opts.lashColor ?? '#3a0711', roughness: 0.4 }),
     );
     lash.rotation.x = Math.PI / 2;
@@ -105,7 +109,7 @@ export class CartoonEye {
     this.upperLid.add(upper, lash);
 
     const lower = new THREE.Mesh(
-      new THREE.SphereGeometry(lidR * 0.995, 40, 16, 0, Math.PI * 2, Math.PI - LOWER_THETA, LOWER_THETA),
+      new THREE.SphereGeometry(lidR * 0.995, seg(40), seg(16, 4), 0, Math.PI * 2, Math.PI - LOWER_THETA, LOWER_THETA),
       opts.lidMaterial,
     );
     this.lowerLid.add(lower);
