@@ -27,7 +27,12 @@ export type GameSound =
   | 'countdown'
   | 'go'
   | 'victory'
-  | 'defeat';
+  | 'defeat'
+  | 'coin'
+  | 'purchase'
+  | 'equip'
+  | 'achievement'
+  | 'deny';
 
 export class AudioManager {
   private ctx: AudioContext | null = null;
@@ -37,6 +42,7 @@ export class AudioManager {
   private sfxVolume = 0.8;
   private musicVolume = 0.7;
   private lastTick = 0;
+  private lastCoin = 0;
 
   constructor() {
     const unlock = (): void => {
@@ -210,6 +216,43 @@ export class AudioManager {
         // Friendly "aww" phrase, then a hopeful lift.
         [523, 494, 440].forEach((f, i) => this.blip(t + i * 0.18, f, f * 0.99, 0.3, 0.09, 'triangle'));
         this.blip(t + 0.7, 523, 659, 0.4, 0.08, 'sine');
+        break;
+      }
+      case 'coin': {
+        // Tiny bright clink, throttled so a fast count-up stays pleasant.
+        if (t - this.lastCoin < 0.045) break;
+        this.lastCoin = t;
+        const f = 1900 + Math.random() * 300;
+        this.blip(t, f, f * 1.02, 0.07, 0.035, 'triangle');
+        this.blip(t + 0.012, f * 1.5, f * 1.5, 0.05, 0.015, 'sine');
+        break;
+      }
+      case 'purchase': {
+        // Coins pour out, then a sparkling unlock chord.
+        for (let i = 0; i < 7; i++) this.blip(t + i * 0.04, 1700 + i * 120, 1800 + i * 140, 0.08, 0.04, 'triangle');
+        this.whoosh(t + 0.2, 0.35, 600, 3000, 0.06);
+        for (const f of [659, 831, 988, 1319]) this.blip(t + 0.32, f, f, 0.7, 0.06, 'sine');
+        this.sparkle(t + 0.4);
+        this.sparkle(t + 0.65);
+        break;
+      }
+      case 'equip': {
+        // Soft "pop" plus a rising swish.
+        this.blip(t, 300, 620, 0.12, 0.16, 'sine');
+        this.blip(t + 0.06, 880, 1320, 0.12, 0.06, 'triangle');
+        break;
+      }
+      case 'achievement': {
+        // Short bright fanfare: up-arpeggio, then a held chord with sparkles.
+        [784, 988, 1175, 1568].forEach((f, i) => this.blip(t + i * 0.08, f, f, 0.32, 0.08, 'triangle'));
+        for (const f of [784, 988, 1175]) this.blip(t + 0.36, f, f, 0.9, 0.05, 'sine');
+        this.sparkle(t + 0.4);
+        break;
+      }
+      case 'deny': {
+        // Gentle two-note "nope" (never harsh).
+        this.blip(t, 392, 370, 0.12, 0.12, 'triangle');
+        this.blip(t + 0.12, 330, 311, 0.16, 0.1, 'triangle');
         break;
       }
       case 'royal': {

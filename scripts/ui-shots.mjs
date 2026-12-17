@@ -100,12 +100,12 @@ for (const d of DEVICES) {
     await page.keyboard.press('Escape');
     await sleep(500);
 
-    // Coming soon (Wardrobe).
+    // Wardrobe (Phase 5; a "coming soon" panel in Phase 2).
     await tap(page, '.menu-feature--wardrobe', touch);
+    await sleep(1400);
+    await shot(page, d.name, 'wardrobe');
+    await tap(page, '.wardrobe__back', touch);
     await sleep(700);
-    await shot(page, d.name, 'coming-soon');
-    await tap(page, '.soon .kf-panel__footer .kf-btn', touch);
-    await sleep(500);
 
     // Play: capture the camera flight, then the HUD.
     await tap(page, '.menu__play', touch);

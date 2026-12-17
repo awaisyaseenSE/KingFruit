@@ -1,6 +1,6 @@
 import * as THREE from 'three';
 import { softDotTexture } from '../materials/Textures';
-import { applyRimLight } from '../materials/ShaderPatches';
+import { applyRimLight, applySkinLook, type SkinUniforms } from '../materials/ShaderPatches';
 import { clamp, damp, lerp, smoothstep, stepSpring, type Spring } from '../utils/math';
 import { CartoonEye } from './parts/CartoonEye';
 import { CartoonMouth, createBlush, createBrow, dirFromAngles, type SurfaceFn } from './parts/FaceFeatures';
@@ -23,7 +23,8 @@ import { CartoonMouth, createBlush, createBrow, dirFromAngles, type SurfaceFn } 
  *           ├ eyes, brows, mouth, blush
  *           ├ armL / armR    shoulder pivots
  *           ├ topPivot       stem / leaves / calyx / crown with spring wobble
- *           └ extras         cape, chain, ...
+ *           ├ extras         cape, chain, ...
+ *           └ mount          Phase 5 cosmetics (hats, faces, outfits), player only
  */
 
 export interface FruitAnimInput {
@@ -136,6 +137,28 @@ export function glossy(
   return m;
 }
 
+/**
+ * CPU copy of the skin shader's colour transform (`applySkinLook`), for parts that are skin but
+ * use a plain colour (eyelids). Works in linear colour, like the shader.
+ */
+export function skinTransform(
+  base: THREE.Color,
+  look: { hue: number; sat: number; light: number; tintMix: number; tint: string; rainbow?: boolean },
+): THREE.Color {
+  const c = new THREE.Vector3(base.r, base.g, base.b);
+  const lum = c.x * 0.299 + c.y * 0.587 + c.z * 0.114;
+  const k = new THREE.Vector3(1, 1, 1).normalize();
+  const ca = Math.cos(look.hue);
+  const cross = new THREE.Vector3().crossVectors(k, c).multiplyScalar(Math.sin(look.hue));
+  c.multiplyScalar(ca).add(cross).addScaledVector(k, k.dot(c.clone()) * (1 - ca));
+  c.set(lum + (c.x - lum) * look.sat, lum + (c.y - lum) * look.sat, lum + (c.z - lum) * look.sat);
+  const tint = new THREE.Color(look.rainbow ? '#ff7ab8' : look.tint);
+  const f = 0.35 + lum * 1.35;
+  c.set(c.x + (tint.r * f - c.x) * look.tintMix, c.y + (tint.g * f - c.y) * look.tintMix, c.z + (tint.b * f - c.z) * look.tintMix);
+  c.multiplyScalar(look.light);
+  return new THREE.Color(Math.max(0, c.x), Math.max(0, c.y), Math.max(0, c.z));
+}
+
 /** Bean-shaped shoe shared by every fruit. */
 let shoeGeometry: THREE.BufferGeometry | null = null;
 function getShoeGeometry(): THREE.BufferGeometry {
@@ -173,6 +196,17 @@ export class FruitCharacter {
   private readonly mouth: CartoonMouth;
   private readonly shadow: THREE.Mesh;
   private readonly animState: FruitAnimState;
+  /** Phase 5: where cosmetics attach (body space, follows bob, squash and lean). */
+  readonly mount = new THREE.Group();
+  /** Eye placements (body space): centre and the direction the eye faces. */
+  readonly eyePlacement: Array<{ side: -1 | 1; position: THREE.Vector3; look: THREE.Vector3; radius: number }> = [];
+  /** Phase 5: cosmetic animation (tails, capes, the parrot); runs after the design's own. */
+  cosmeticAnimate: ((s: FruitAnimState) => void) | null = null;
+  private skinLook: SkinUniforms | null = null;
+  private skinBase: { metalness: number; roughness: number } | null = null;
+  /** Eyelids are skin: they follow the skin look (colour transform done on the CPU). */
+  private lidMat!: THREE.MeshPhysicalMaterial;
+  private lidBase = new THREE.Color();
 
   /** Step-rate multiplier; bigger fruits take slower, longer strides. */
   gaitScale = 1;
@@ -229,6 +263,8 @@ export class FruitCharacter {
 
     /* ---------------- Materials ---------------- */
     const lidMat = glossy(C.lid, C.rim);
+    this.lidMat = lidMat;
+    this.lidBase.copy(lidMat.color);
     const limbMat = glossy(C.limb, C.rim, { clearcoatRoughness: 0.1 }, 0.25, 2.5);
     const shoeMat = new THREE.MeshPhysicalMaterial({
       color: C.shoe,
@@ -257,6 +293,7 @@ export class FruitCharacter {
       eye.root.lookAt(eye.root.position.clone().add(look));
       this.body.add(eye.root);
       this.eyes.push(eye);
+      this.eyePlacement.push({ side, position: eye.root.position.clone(), look, radius: eyeR });
 
       const browDir = dirFromAngles(side * d.brow.yaw, d.brow.pitch);
       const brow = createBrow(surf, browDir, d.brow.length, browMat);
@@ -327,6 +364,8 @@ export class FruitCharacter {
       this.body.add(this.topPivot);
     }
     for (const e of d.extras ?? []) this.body.add(e);
+    this.mount.name = 'CosmeticMount';
+    this.body.add(this.mount);
 
     /* ---------------- Contact shadow ---------------- */
     this.shadow = new THREE.Mesh(
@@ -354,6 +393,48 @@ export class FruitCharacter {
       turnRate: 0,
       verticalVelocity: 0,
     };
+  }
+
+  /* ---------------- Phase 5 cosmetics ---------------- */
+
+  /** Recolour the skin (patches the skin material once; later calls only change uniforms). */
+  setSkinLook(look: { hue: number; sat: number; light: number; tintMix: number; tint: string; rainbow?: boolean; sparkle?: number; metalness?: number; roughness?: number }): void {
+    const mat = this.design.skin.material as THREE.MeshPhysicalMaterial;
+    if (!this.skinLook) {
+      this.skinLook = applySkinLook(mat);
+      this.skinBase = { metalness: mat.metalness, roughness: mat.roughness };
+    }
+    const u = this.skinLook;
+    u.uSkinA.value.set(look.hue, look.sat, look.light, look.tintMix);
+    u.uSkinTint.value.set(look.tint);
+    u.uSkinFx.value.set(look.rainbow ? 1 : 0, look.sparkle ?? 0);
+    mat.metalness = look.metalness ?? this.skinBase!.metalness;
+    mat.roughness = look.roughness ?? this.skinBase!.roughness;
+    this.lidMat.color.copy(skinTransform(this.lidBase, look));
+  }
+
+  /** True once a cosmetic skin has been applied (the Classic look never patches the material). */
+  get skinPatched(): boolean {
+    return this.skinLook !== null;
+  }
+
+  /** Hide the design's own top (stem, calyx, leaves, the King's crown) under a hat. */
+  setTopHidden(hidden: boolean): void {
+    this.topPivot.visible = !hidden;
+  }
+
+  /** Hide the King's built-in cape and its fur trim (replaced by a cosmetic outfit). */
+  setCapeHidden(hidden: boolean): void {
+    for (const e of this.design.extras ?? [])
+      e.traverse((o) => {
+        if (o.name === 'RoyalCape' || o.name === 'RoyalTrim') o.visible = !hidden;
+      });
+  }
+
+  /** Hide one eye (side -1 = character's right / viewer's left) under an eye patch. */
+  setEyeHidden(side: -1 | 1, hidden: boolean): void {
+    const i = this.eyePlacement.findIndex((e) => e.side === side);
+    if (i >= 0) this.eyes[i].root.visible = !hidden;
   }
 
   /** Friendly wave with the right hand (main menu). Ignored if a wave is already playing. */
@@ -614,8 +695,8 @@ export class FruitCharacter {
     this.shadow.scale.setScalar(sh * (1 + (1 - s) * 0.6));
     (this.shadow.material as THREE.MeshBasicMaterial).opacity = 0.5 * sh;
 
-    /* ---- Design-specific animation (capes, crowns, ...) ---- */
-    if (d.animate) {
+    /* ---- Design-specific animation (capes, crowns, ...) and cosmetics ---- */
+    if (d.animate || this.cosmeticAnimate) {
       const st = this.animState;
       st.time = t;
       st.dt = dt;
@@ -625,7 +706,8 @@ export class FruitCharacter {
       st.localAccel.copy(a.localAccel);
       st.turnRate = a.turnRate;
       st.verticalVelocity = a.verticalVelocity;
-      d.animate(st);
+      d.animate?.(st);
+      this.cosmeticAnimate?.(st);
     }
   }
 }

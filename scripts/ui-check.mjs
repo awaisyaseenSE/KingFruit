@@ -153,19 +153,19 @@ const m1 = await pos();
 check('movement keys ignored on the main menu', m0.x === m1.x && m0.z === m1.z, { before: m0, after: m1 });
 check('cherry faces the camera on the menu', Math.abs(m0.heading) < 0.05, m0);
 
-// Coming soon panels
+// Phase 5: Wardrobe and Trophies (were "coming soon" panels in Phase 2)
 await page.click('.menu-feature--wardrobe');
-await sleep(450);
-check('Wardrobe opens a "coming soon" panel', (await visible('.soon .kf-panel')) && (await page.textContent('.soon .kf-ribbon__text')) === 'Wardrobe');
-await page.click('.soon .kf-panel__footer .kf-btn');
-await sleep(450);
-check('"Got it" closes the panel', !(await visible('.soon .kf-panel')));
+await sleep(600);
+check('Wardrobe opens the wardrobe screen', (await state()) === 'wardrobe' && (await visible('.wardrobe__panel')) && !(await visible('.menu__play')));
+await page.click('.wardrobe__back');
+await sleep(600);
+check('Back closes the wardrobe and returns to the menu', (await state()) === 'menu' && !(await visible('.wardrobe__panel')) && (await visible('.menu__play')));
 await page.click('.menu-feature--trophies');
 await sleep(450);
-check('Trophies opens a "coming soon" panel', (await page.textContent('.soon .kf-ribbon__text')) === 'Trophies');
+check('Trophies opens the trophies panel', (await visible('.trophies .kf-panel')) && (await page.textContent('.trophies .kf-ribbon__text')) === 'Trophies');
 await page.keyboard.press('Escape');
 await sleep(450);
-check('Escape closes the panel', !(await visible('.soon .kf-panel')));
+check('Escape closes the panel', !(await visible('.trophies .kf-panel')));
 
 // Settings from the menu
 await page.click('.menu__settings');
@@ -325,7 +325,11 @@ const cycle = async () => {
   await page.click('.menu-feature--trophies');
   await sleep(300);
   await page.keyboard.press('Escape');
+  await sleep(400);
+  await page.click('.menu-feature--wardrobe');
   await sleep(500);
+  await page.keyboard.press('Escape');
+  await sleep(600);
 };
 await cycle();
 await sleep(4500);

@@ -5,6 +5,7 @@
 @import './tokens.css';
 @import './ui-kit.css';
 @import './screens.css';
+@import './progression.css';
 
 /* No backdrop-filter anywhere over the WebGL canvas: it forces a re-blur of every 3D frame
    (costly on phones) and caused compositing glitches in Chrome mobile emulation. Panels use

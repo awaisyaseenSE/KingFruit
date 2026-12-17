@@ -394,7 +394,8 @@ const ab2 = await G(() => {
 const abEv = (await events('absorb'))[0];
 check('a one-stage-bigger fruit absorbs after ~0.75 s of contact', !ab2.alive && abEv?.attacker === 0 && abEv?.victim === 1, { ab2, abEv });
 check('reward = 12 + 8 × victim stage (20 XP) goes to the attacker', abEv?.reward === 20 && ab2.playerXp === 125 + 20 + ab2.fruitXp, { reward: abEv?.reward, playerXp: ab2.playerXp, fruitMeanwhile: ab2.fruitXp });
-check('victim loses 35% of in-stage XP (floor 10) and keeps its stage', ab2.lost === 10 && ab2.xp === 70 && ab2.stage === 1, ab2);
+// The absorb event carries this absorption's loss (stats.xpLost is the whole match's total).
+check('victim loses 35% of in-stage XP (floor 10) and keeps its stage', abEv?.lost === 10 && ab2.xp === 70 && ab2.stage === 1, { lost: abEv?.lost, xp: ab2.xp, stage: ab2.stage });
 check('absorption announced in the HUD', /absorbed/i.test(ab2.toast ?? ''), ab2.toast);
 await gameWait(2.7);
 const rs = await G(() => {

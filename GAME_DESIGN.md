@@ -185,6 +185,90 @@ The results are bimodal: if the first King gets the crown before a second King e
 about 35 s after becoming King; once several Kings exist, the crown changes hands and the match
 usually goes to time. This needs human playtesting before tuning further (see PROJECT_STATUS).
 
+## 2e. Phase 5 scope (built): progression and customisation
+
+Everything the player can unlock lives in `src/progression/Catalog.ts`. Saved progress lives in
+`src/progression/Profile.ts`.
+
+**Coins** come from finished matches only. Abandoning a match (Restart or Main Menu from pause)
+earns nothing. A match is committed to the profile once, when its results appear:
+
+| Source | Coins |
+| --- | --- |
+| Finishing a match | 10 |
+| Final place: 1st / 2nd / 3rd / 4th / 5th | 30 / 20 / 12 / 6 / 6 |
+| Winning by crown / by time-out | +25 / +15 |
+| Fruit collected | 1 per 3 fruit |
+| Each rival absorbed | 3 |
+| Becoming King Watermelon | 10 |
+| Crown captures and steals | 5 each (at most 4) |
+| Achievements | their own reward (10–150) |
+
+Expected: roughly 30–50 coins for an average match, about 100 for a win. No real money is involved
+anywhere, nothing can be bought outside the game, and there are no ads or paid services.
+
+**Cosmetics** are purely visual. They never change size, collision, speed, jump, pickup radius or
+any other gameplay value; `progression-check` verifies this for the Cherry and the King. They are
+worn on every evolution stage. A hat or crown replaces King Watermelon's own crown, and the Royal
+Cape or Ninja Sash replaces his cape.
+
+| Slot | Item | Set | How to get it |
+| --- | --- | --- | --- |
+| Skin | Classic | — | Default |
+| Skin | Sunset Glaze, Ocean Breeze | — | 100 coins each |
+| Skin | Mint Frost, Candy Pop | — | 120 coins each |
+| Skin | Midnight (stars) | Ninja | 200 coins |
+| Skin | Rainbow Swirl (animated) | — | 600 coins |
+| Skin | Solid Gold | Golden | Achievement: Crown Defender |
+| Hat | Little Gold Crown | Golden | 150 coins |
+| Hat | Golden Laurel | — | Achievement: Long Live the King |
+| Hat | Royal Crown | Royal | 400 coins |
+| Hat | Ninja Headband | Ninja | 180 coins |
+| Hat | Captain Hat | Pirate | 250 coins |
+| Face | Eye Patch | Pirate | 120 coins |
+| Face | Royal Monocle | Royal | 180 coins |
+| Outfit | Royal Cape | Royal | 300 coins |
+| Outfit | Ninja Sash | Ninja | 150 coins |
+| Outfit | Parrot Pal | Pirate | 280 coins |
+| Outfit | Golden Wings | Golden | Achievement: Top of the Orchard |
+
+That is 18 unlockables: 15 bought with coins (3,250 coins in total) and 3 unlocked by
+achievements. Achievements pay 1,050 coins in total. At about 40 coins a match, everything takes roughly 50–60 matches. This
+is an estimate from the formula, not from measured play.
+
+**Achievements (18):**
+- **Fruit:** First Bite, Fruit Basket (100 fruit), Orchard Keeper (1,000), Golden Touch (10 golden fruit).
+- **Evolution:** Growing Up, Long Live the King.
+- **Crown:** Crown Grabber, Sticky Fingers (steal), Crown Defender (crown win).
+- **Winning and absorbing:** Top of the Orchard (win), Big Appetite, Juice Hunter (25 absorbed).
+- **Within one match:** Power Player (all four power-ups), Untouchable (become King without
+  being absorbed).
+- **Matches finished:** Regular (10), Veteran (50).
+- **Wardrobe:** Fashionista (own 5 cosmetics), Dressed to Impress (wear a complete set).
+
+**Personal bests:** most XP, most fruit, most absorbed, longest crown hold, most coins, best
+finish, fastest King.
+
+**Lifetime statistics:** 17 counters (matches, wins, fruit, absorptions, crowns, time played, …).
+
+**Wardrobe and Shop** (menu → Wardrobe): the live 3D fruit is on the left (bottom sheet layout
+on phones).
+- Drag to spin the fruit, and pick any evolution stage to preview.
+- The shop has tabs for skins, hats, faces, outfits and sets.
+- Selecting an item tries it on immediately. Leaving the Wardrobe reverts anything you don't own
+  or didn't equip.
+- Buying takes two taps (Buy → Confirm). It shows the coin cost and a "Need N more" state, and
+  ends with an unlock celebration: card stamp, confetti, a cheer and a sound.
+
+**Trophies** (menu → Trophies):
+- Achievements with progress bars, rewards and unlock dates.
+- Records: personal bests and lifetime statistics.
+- Menu badges count unlocks you haven't seen yet.
+
+**Saves:** LocalStorage, versioned (`kingfruit.profile.v2`), validated on load. A corrupted or
+tampered save falls back safely, and Phase 2 coin balances (v1) are migrated. If storage is
+unavailable, the game keeps working for the session.
+
 ## 3. Core loop *(original proposal; superseded by §2d for Phase 4)*
 
 1. **Spawn** as a Cherry at a random path entrance.

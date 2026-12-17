@@ -731,6 +731,7 @@ export function watermelonDesign(): FruitDesign {
     { geo: capeGeo, rest: new Float32Array(capePos), param: new Float32Array(capeParam) },
   ];
   const trim = new THREE.Group();
+  trim.name = 'RoyalTrim';
   furParts.forEach((f, n) => {
     const geo = furTube(f.pts, f.r, n * 7.3);
     const segs = Math.max(16, f.pts.length * 6);

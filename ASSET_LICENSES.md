@@ -36,6 +36,9 @@ licence risk for commercial publication (e.g. CrazyGames).
 | Phase 4 power-ups (speed orb, shield, magnet, double-star), Golden Crown trophy, light beam, shield bubbles | Generated in code (`src/gameplay/PowerUps.ts`, `src/gameplay/CrownObjective.ts`, `src/gameplay/Effects.ts`) | Project-owned |
 | Phase 4 HUD and results art (power-up glyphs, arrow, laurels, results layout) | Hand-written SVG/CSS (`src/ui/art/icons.ts`, `src/ui/Results.ts`, `src/styles/screens.css`) | Project-owned |
 | Phase 4 sounds (absorb, power-up, crown spawn/capture/steal, countdown, defence ticks, victory, defeat) | Synthesised at runtime with the Web Audio API (`src/audio/AudioManager.ts`); no audio files | Project-owned |
+| Phase 5 cosmetics: skins (shader recolour), crowns, laurel, headband, tricorn hat, eye patch, monocle, capes, sash, parrot, wings | Generated in code (`src/characters/Accessories.ts`, `src/materials/ShaderPatches.ts`) | Project-owned |
+| Phase 5 item and achievement illustrations, wardrobe/trophies UI | Hand-written SVG/CSS (`src/ui/art/CosmeticArt.ts`, `src/ui/Wardrobe.ts`, `src/ui/Trophies.ts`, `src/styles/progression.css`) | Project-owned |
+| Phase 5 sounds (coin, purchase, equip, achievement, deny) | Synthesised at runtime with the Web Audio API (`src/audio/AudioManager.ts`) | Project-owned |
 | AI opponent names (Juicy Jo, Pip Pop, …) | Original, written for this project (`src/gameplay/MatchConfig.ts`) | Project-owned |
 | Favicon (`public/favicon.svg`) | Hand-written SVG | Project-owned |
 

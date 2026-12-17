@@ -7,6 +7,7 @@
  *
  *   node scripts/perf-check.mjs [url] [--quality medium] [--mobile] [--king] [--uncapped]
  *
+ * --cosmetics (Phase 5+) wears the heaviest cosmetic loadout for the whole run.
  * --uncapped turns off vsync and Chrome's frame-rate limit, so frame times show the real cost on
  * this machine instead of a flat 16.7 ms (useful to compare builds; still not a phone figure).
  *
@@ -19,6 +20,8 @@ const BASE = argv.find((a) => a.startsWith('http')) ?? 'http://localhost:5173/';
 const QUALITY = argv.includes('--quality') ? argv[argv.indexOf('--quality') + 1] : 'medium';
 const MOBILE = argv.includes('--mobile');
 const KING = argv.includes('--king');
+// Phase 5+: wear the heaviest cosmetic loadout (animated skin, crown, monocle, parrot).
+const COSMETICS = argv.includes('--cosmetics');
 const UNCAPPED = argv.includes('--uncapped');
 const browser = await chromium.launch({
   channel: 'chrome',
@@ -69,6 +72,13 @@ const sample = (ms = 3000) =>
 
 const results = {};
 const isMenu = await page.evaluate(() => document.getElementById('ui-root').classList.contains('is-menu'));
+if (COSMETICS)
+  await page.evaluate(() => {
+    const g = window.__kf.game;
+    const all = ['skin-rainbow', 'head-royal-crown', 'face-monocle', 'outfit-parrot'];
+    g.profile.debugReplace({ owned: all, equipped: { skin: 'skin-rainbow', head: 'head-royal-crown', face: 'face-monocle', outfit: 'outfit-parrot' } });
+    g.player.setLoadout(g.profile.get().equipped);
+  });
 if (isMenu) {
   await sleep(1500);
   results.menu = await sample();
@@ -142,5 +152,5 @@ const memory = await page.evaluate(() => {
   const r = window.__kf.game.gfx.renderer.info;
   return { geometries: r.memory.geometries, textures: r.memory.textures, programs: r.programs.length, heapMB: +(performance.memory.usedJSHeapSize / 1048576).toFixed(1) };
 });
-console.log(JSON.stringify({ url: BASE, quality: QUALITY, mobile: MOBILE, king: KING, uncapped: UNCAPPED, loadMs, memory, results }));
+console.log(JSON.stringify({ url: BASE, quality: QUALITY, mobile: MOBILE, king: KING, cosmetics: COSMETICS, uncapped: UNCAPPED, loadMs, memory, results }));
 await browser.close();

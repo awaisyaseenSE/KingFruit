@@ -25,6 +25,7 @@ export class MainMenu {
   readonly root: HTMLDivElement;
   readonly coins: CoinCounter;
   private readonly playBtn: HTMLButtonElement;
+  private readonly badges = new Map<string, HTMLSpanElement>();
   private hideTimer = 0;
 
   constructor(host: HTMLElement, actions: MainMenuActions, version: string) {
@@ -54,11 +55,13 @@ export class MainMenu {
       const b = h('button', `menu-feature ${cls}`);
       b.type = 'button';
       b.dataset.sound = 'open';
-      b.setAttribute('aria-label', `${label} (coming soon)`);
-      b.append(
-        fromHtml(`<span class="menu-feature__disc">${art}<span class="menu-feature__soon">Soon</span></span>`),
-        h('span', 'menu-feature__label', label),
-      );
+      b.setAttribute('aria-label', label);
+      const badge = h('span', 'menu-feature__badge');
+      badge.hidden = true;
+      this.badges.set(cls, badge);
+      const disc = fromHtml(`<span class="menu-feature__disc">${art}</span>`);
+      disc.append(badge);
+      b.append(disc, h('span', 'menu-feature__label', label));
       b.addEventListener('click', onClick);
       return b;
     };
@@ -112,6 +115,18 @@ export class MainMenu {
       this.root.hidden = true;
       this.root.classList.remove('is-leaving');
     }, 520);
+  }
+
+  /** Little counters for things the player hasn't looked at yet (new unlocks). */
+  setBadges(wardrobe: number, trophies: number): void {
+    for (const [cls, n] of [
+      ['menu-feature--wardrobe', wardrobe],
+      ['menu-feature--trophies', trophies],
+    ] as const) {
+      const b = this.badges.get(cls)!;
+      b.hidden = n <= 0;
+      b.textContent = n > 9 ? '9+' : String(n);
+    }
   }
 
   focusPlay(): void {

@@ -1,8 +1,8 @@
 {
   "name": "king-fruit-crown-rush",
   "private": true,
-  "version": "0.4.0",
-  "description": "King Fruit: Crown Rush - premium stylized 3D browser game (Phase 4: competitive AI & Golden Crown)",
+  "version": "0.5.0",
+  "description": "King Fruit: Crown Rush - premium stylized 3D browser game (Phase 5: progression & customization)",
   "type": "module",
   "scripts": {
     "dev": "vite",
@@ -12,7 +12,7 @@
     "shots": "node scripts/screenshot.mjs",
     "test:physics": "node scripts/physics-check.mjs",
     "test:touch": "node scripts/touch-check.mjs",
-    "test": "node scripts/physics-check.mjs && node scripts/touch-check.mjs && node scripts/ui-check.mjs && node scripts/gameplay-check.mjs && node scripts/match-check.mjs",
+    "test": "node scripts/physics-check.mjs && node scripts/touch-check.mjs && node scripts/ui-check.mjs && node scripts/gameplay-check.mjs && node scripts/match-check.mjs && node scripts/progression-check.mjs",
     "shots:ui": "node scripts/ui-shots.mjs",
     "test:ui": "node scripts/ui-check.mjs",
     "test:gameplay": "node scripts/gameplay-check.mjs",
@@ -21,7 +21,9 @@
     "test:match": "node scripts/match-check.mjs",
     "shots:p4": "node scripts/p4-shots.mjs",
     "sim": "node scripts/match-sim.mjs",
-    "perf": "node scripts/perf-check.mjs"
+    "perf": "node scripts/perf-check.mjs",
+    "test:progression": "node scripts/progression-check.mjs",
+    "shots:p5": "node scripts/p5-shots.mjs"
   },
   "license": "UNLICENSED",
   "dependencies": {

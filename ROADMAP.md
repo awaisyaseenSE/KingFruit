@@ -27,7 +27,7 @@ redefined by the owner as the UI/UX phase; the gameplay phases moved down one st
 - HUD: fruit, level, XP bar with the next fruit, fruit counter.
 - Render cost cut ~25% on Medium (tree fruit merged per chunk, no tiny fruit shadows on Medium).
 
-## Phase 4: Competitive AI and the Golden Crown ✅ (awaiting review)
+## Phase 4: Competitive AI and the Golden Crown ✅ (done; the owner moved on to Phase 5)
 
 - 5-minute offline matches with a 3-2-1 countdown, explicit match states, results exactly once.
 - 6–10 AI opponents (by quality tier) on the shared fruit rigs, with original names and five
@@ -42,14 +42,25 @@ redefined by the owner as the UI/UX phase; the gameplay phases moved down one st
   name tags, crown arrow, contextual tips) and Victory / Time's Up / Try Again results with real stats.
 - Bot LOD (pooled rigs near, instanced statues far), staggered AI, spatial fruit grid.
 
-## Phase 5: Polish, progression and playtesting *(proposal)*
+## Phase 5: Progression and customisation ✅ (awaiting review)
 
-- Human playtests of match balance (crown timing, absorption, catch-up), then tuning.
+- Coins from finished matches (transparent breakdown on the results screen), no real money.
+- 18 cosmetics in 4 slots (skins, hats, faces, outfits) and 4 sets (Golden, Royal, Ninja,
+  Pirate): procedural, fitted to every fruit, purely visual.
+- Wardrobe and Shop with a live, rotatable 3D preview on any evolution stage, try-on, two-tap
+  buying and unlock celebrations.
+- 18 achievements (some unlock cosmetics), personal bests, lifetime statistics, Trophies screen,
+  menu badges.
+- Versioned, validated LocalStorage saves (migration from Phase 2, safe fallback).
+
+## Phase 6: Playtesting and polish *(proposal)*
+
+- Human playtests of match balance (crown timing, absorption, catch-up) and the coin economy,
+  then tuning.
 - Music (the Music volume setting already exists).
-- Trophies and Wardrobe (cosmetic only), replacing the "coming soon" panels; coin economy.
 - Performance pass on real low-end Android/iOS devices.
 
-## Phase 6: Platform release (CrazyGames) *(proposal)*
+## Phase 7: Platform release (CrazyGames) *(proposal)*
 
 - CrazyGames SDK (loading events, gameplay start/stop, ad breaks between matches, rewarded cosmetic).
 - Localisation-ready strings; QA matrix (Chrome/Safari/Firefox/Edge, iOS/Android); submission build.

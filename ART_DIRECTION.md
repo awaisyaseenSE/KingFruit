@@ -306,3 +306,40 @@ images may ship. None were copied, traced or imported.
 - **Glow budget:** beams, rings and auras are additive but kept below the bloom threshold except
   for the crown's small aura; nothing flashes full-screen. Reduce Motion stops the rays and pulses.
 - **Results never invent anything:** every number on the results screen comes from the match.
+
+## 11. Phase 5: cosmetics, the Wardrobe and rewards
+
+No Phase 5 reference images were supplied (`images/` has no Phase 5 folder, and nothing was
+attached to the brief). The shop follows the Phase 2 UI references and design system instead:
+cream cards inside the gold-rimmed panel, the forest-green ribbon, candy buttons, and the casual
+mobile-shop conventions seen in those references. Those conventions are rarity-tinted item tiles,
+gold price tags, a green "Equipped" tag, a red "New" badge and a lock or trophy tag.
+
+### 11.1 Rules
+
+- **Cosmetics are part of the character, not stickers.** Every accessory is built procedurally
+  and fitted to each fruit's own surface function. A headband hugs the cherry's round head, the
+  mango's tilted top and the pineapple's barrel; the Royal Cape drapes from each body's
+  shoulders; the eye patch replaces the eye it covers.
+- **Same material language as the fruit:** glossy physical materials with clearcoat and the warm
+  rim. Cloth uses sheen (felt, velvet, ribbon), gold is metal, glass is a faint transparent lens.
+  Cloth tails, capes, wings and the parrot move with the fruit's own motion: they flutter when
+  running and lift in the air.
+- **Silhouette and identity:** hats sit on the head and may hide the stem or leaves (Captain Hat,
+  Royal Crown). Crowns that sit beside the stem (Little Gold Crown) or around it (Golden Laurel)
+  keep it. On King Watermelon a hat or crown replaces his own crown, and the Royal Cape or Ninja
+  Sash replaces his cape. Size, collision and readability for gameplay never change.
+- **Skins recolour, they don't repaint.** A shader patch shifts hue, saturation and brightness,
+  or tints by luminance, after the painted skin is sampled. Seeds, pores, stripes and scales keep
+  their detail. Eyelids follow the skin; limbs and shoes keep their own colours. Classic is the
+  untouched Phase 1–4 material.
+- **Sets read at a glance:** Golden (gold and pearls), Royal (violet velvet, amethyst, ermine),
+  Ninja (red cloth, steel, charcoal, midnight stars), Pirate (aubergine felt, gold trim, scarlet
+  parrot).
+- **Item art (SVG)** follows the Phase 2 illustration style: an outlined shape, a two- or
+  three-stop gradient and one soft highlight. Skins are shown as a glossy cherry swatch.
+- **Celebrations stay friendly and short:** a card stamp ("Unlocked!") with a shine sweep,
+  confetti and a sparkle burst on the 3D fruit, a cheer, a coin and chime sound. Results count
+  coins up, and achievement chips pop in one after another. No full-screen flashes.
+- **Never invented:** the shop shows real prices and the real balance. Results show the coins this
+  match actually paid. Trophies show real progress and unlock dates.

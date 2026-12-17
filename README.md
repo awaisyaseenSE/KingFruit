@@ -4,11 +4,12 @@ An original, premium-looking stylised 3D browser game about adorable fruit chara
 a golden crown. It is built with **Three.js + TypeScript + Vite** and targets desktop and mobile web
 (planned for publication on CrazyGames).
 
-> **Current state: Phase 4, competitive AI and the Golden Crown.** Play a 5-minute match against
-> up to 10 AI fruits: collect fruit, evolve from Cherry to **King Watermelon**, absorb smaller
-> rivals (and escape bigger ones), grab power-ups, then claim the **Golden Crown** on the Royal
-> Platform and defend it for 20 seconds. If nobody does, the most XP wins when time runs out.
-> See [GAME_DESIGN.md](GAME_DESIGN.md) §2d for the rules and [ROADMAP.md](ROADMAP.md) for what's next.
+> **Current state: Phase 5, progression and customisation.** Play 5-minute matches against up to
+> 10 AI fruits (evolve to **King Watermelon**, absorb rivals, claim and defend the **Golden
+> Crown**). Finished matches earn coins. Spend them in the **Wardrobe** on skins, hats, faces and
+> outfits (Golden, Royal, Ninja and Pirate sets), shown on a live 3D fruit you can spin. Unlock
+> achievements, beat personal bests and see your stats in **Trophies**. Cosmetics are purely
+> visual; there is no real money anywhere. See [GAME_DESIGN.md](GAME_DESIGN.md) §2d–2e.
 
 ## Quick start
 
@@ -51,7 +52,8 @@ src/
   core/                   Game loop, renderer + post-processing, quality tiers, shared uniforms
   world/                  Fruit Paradise: layout, terrain, paths, trees, flora, pond, bridge, platform, sky, ambient life
   characters/             Shared fruit rig + animation (FruitCharacter), the six fruit designs,
-                          PlayerAvatar (stage switching), character controller, face parts
+                          PlayerAvatar (stage switching, cosmetics), Accessories (fitted cosmetics),
+                          character controller, face parts
   gameplay/               Evolution config + progression, collectibles, evolution sequence, VFX;
                           Phase 4: MatchConfig (all match rules), Match (controller), Participant,
                           BotBrain (AI), BotVisuals (rig/statue LOD), PowerUps, CrownObjective
@@ -61,7 +63,9 @@ src/
   materials/              Procedural canvas textures and shader patches (wind, rim light, occlusion fade)
   audio/                  Audio buses + procedural UI sounds (Web Audio, no files)
   ui/                     Loading screen, main menu, HUD, pause, settings, modals, components,
-                          MatchHud (timer, crown, rank, board, power-ups, tags), Results
+                          MatchHud (timer, crown, rank, board, power-ups, tags), Results,
+                          Wardrobe (shop + 3D preview), Trophies (achievements, records)
+  progression/            Phase 5: Catalog (cosmetics, sets, coin rules, achievements), Profile (saves)
   ui/art/                 Original SVG logo, cherry mascot and icon set
   styles/                 Design tokens, UI kit and screen CSS
   utils/                  Math, noise, seeded RNG, geometry helpers
@@ -71,6 +75,7 @@ scripts/
   touch-check.mjs         Mobile joystick / Hop button / camera-drag checks (touch events)
   match-check.mjs         Phase 4 match, AI, absorption, power-up, crown, results and leak checks
   match-sim.mjs           Seeded whole-match simulations (balance data)
+  progression-check.mjs   Phase 5 saves, coins, shop, achievements, fairness and layout checks
 images/                   Art reference images (inspiration only, never shipped)
 ```
 
@@ -86,12 +91,14 @@ npm run test:touch    # virtual joystick, Hop button and camera drag via real to
 npm run test:ui       # 40 UI checks: every button, pause gating, settings persistence, leaks
 npm run test:gameplay # 21 Phase 3 checks: collection, XP, evolution, respawn, resets, leaks (solo)
 npm run test:match    # 94 Phase 4 checks: match flow, AI, absorption, power-ups, crown, results, leaks, mobile HUD
-npm test              # all five suites
+npm run test:progression  # 68 Phase 5 checks: saves, coins, shop, achievements, fairness, phones, leaks
+npm test              # all six suites
 npm run shots:p3      # Phase 3 screenshots -> screenshots/phase-3/
 npm run shots:p4      # Phase 4 screenshots -> screenshots/phase-4/
+npm run shots:p5      # Phase 5 screenshots -> screenshots/phase-5/ (wardrobe, sets, trophies, rewards, catalogue)
 npm run sim -- --seeds 1,2,3   # seeded whole-match simulations at 6x speed (balance data)
 npm run balance       # real-time solo pacing bot (takes ~2-3 minutes)
-npm run perf -- [url] [--quality q] [--mobile] [--uncapped]   # draw calls, triangles, frame times
+npm run perf -- [url] [--quality q] [--mobile] [--uncapped] [--cosmetics]   # draw calls, triangles, frame times
 ```
 
 Both scripts drive the locally installed **Google Chrome** through `playwright-core` (no browser

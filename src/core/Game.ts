@@ -2,7 +2,8 @@ import * as THREE from 'three';
 import { globalUniforms } from './GlobalUniforms';
 import { createQualitySettings, detectTier, type QualitySettings } from './Quality';
 import { GameRenderer } from './Renderer';
-import { CAMERA_DISTANCES, ProfileStore, SettingsStore, type GameSettings } from './Settings';
+import { CAMERA_DISTANCES, SettingsStore, type GameSettings } from './Settings';
+import { ProfileStore } from '../progression/Profile';
 import { FruitParadise } from '../world/FruitParadise';
 import { SKY_COLORS, createEnvironmentMap, createLighting, type SunRig } from '../world/Sky';
 import { WORLD } from '../world/WorldLayout';
@@ -15,9 +16,13 @@ import { AudioManager, type UiSound } from '../audio/AudioManager';
 import { LoadingScreen } from '../ui/LoadingScreen';
 import { MainMenu } from '../ui/MainMenu';
 import { SettingsPanel } from '../ui/SettingsPanel';
-import { ComingSoonPanel, GameHud, PauseMenu, Veil } from '../ui/Screens';
+import { GameHud, PauseMenu, Veil } from '../ui/Screens';
+import { Wardrobe } from '../ui/Wardrobe';
+import { TrophiesPanel } from '../ui/Trophies';
+import { COSMETIC_BY_ID, type Loadout } from '../progression/Catalog';
+import type { MatchRecord } from '../progression/Profile';
 import { fontsReady } from '../ui/dom';
-import { clamp, dampAngle } from '../utils/math';
+import { clamp, damp, dampAngle } from '../utils/math';
 import { COLLECTIBLES, MAX_STAGE, Progression, STAGES, type CollectibleKind } from '../gameplay/Evolution';
 import { Collectibles } from '../gameplay/Collectibles';
 import { Effects } from '../gameplay/Effects';
@@ -44,6 +49,8 @@ declare const __APP_VERSION__: string;
  * Phase 3 gameplay: collect fruit → XP → evolve through six fruits (see gameplay/Evolution.ts).
  * Phase 4: every Play / Restart / Play Again starts a competitive `Match` (bots, absorption,
  * power-ups, Golden Crown, clock, results). Flow: starting → countdown → playing → results.
+ * Phase 5: Wardrobe (menu ⇄ wardrobe: the live fruit framed for the shop, drag to spin) and
+ * Trophies; a finished match commits coins, stats, bests and achievements once (`onMatchEnd`).
  * Collection, evolution, effects and HUD timers all run on game time inside `tick`, so pausing
  * (which stops ticking) freezes them; `resetSession` resets every one of them.
  *
@@ -52,8 +59,8 @@ declare const __APP_VERSION__: string;
  * the gameplay `FollowCamera`. Screens are built once and only shown or hidden, so restarting
  * or returning to the menu never duplicates entities or event listeners.
  */
-export type FlowState = 'loading' | 'menu' | 'starting' | 'countdown' | 'playing' | 'paused' | 'results' | 'transition';
-const FLOW_STATES: FlowState[] = ['loading', 'menu', 'starting', 'countdown', 'playing', 'paused', 'results', 'transition'];
+export type FlowState = 'loading' | 'menu' | 'wardrobe' | 'starting' | 'countdown' | 'playing' | 'paused' | 'results' | 'transition';
+const FLOW_STATES: FlowState[] = ['loading', 'menu', 'wardrobe', 'starting', 'countdown', 'playing', 'paused', 'results', 'transition'];
 
 const START_DURATION = 1.65;
 const easeInOutCubic = (t: number): number => (t < 0.5 ? 4 * t * t * t : 1 - (-2 * t + 2) ** 3 / 2);
@@ -117,8 +124,16 @@ export class Game {
   private readonly hud: GameHud;
   private readonly pauseMenu: PauseMenu;
   private readonly settingsPanel: SettingsPanel;
-  private readonly soon: ComingSoonPanel;
+  private readonly wardrobe: Wardrobe;
+  private readonly trophies: TrophiesPanel;
   private readonly veil: Veil;
+  // Phase 5: wardrobe preview spin and the current match's record for the profile.
+  private previewYaw = 0;
+  private previewSpin = 0;
+  private previewIdle = 0;
+  private achievementSoundIn = -1;
+  private rec = Game.emptyRecord();
+  private readonly recKinds = new Set<string>();
 
   // Flow
   private flow: FlowState = 'loading';
@@ -151,8 +166,8 @@ export class Game {
       {
         play: () => this.startPlay(),
         settings: () => this.openSettings(),
-        wardrobe: () => this.soon.open('wardrobe'),
-        achievements: () => this.soon.open('achievements'),
+        wardrobe: () => this.openWardrobe(),
+        achievements: () => this.openTrophies(),
         playHover: (on) => this.player?.setEager(on),
       },
       __APP_VERSION__,
@@ -167,12 +182,33 @@ export class Game {
     });
     this.settingsPanel = new SettingsPanel(uiRoot, this.settings, this.quality.tier, detectTier(), this.audio);
     this.settingsPanel.onClose = () => this.onSettingsClosed();
-    this.soon = new ComingSoonPanel(uiRoot);
+    this.wardrobe = new Wardrobe(uiRoot, this.profile, {
+      close: () => this.closeWardrobe(),
+      preview: (l) => this.player.setLoadout(l),
+      previewStage: (i) => this.previewStage(i),
+      rotate: (dx) => {
+        this.previewSpin = dx * 0.6;
+        this.previewYaw += dx * 0.011;
+        this.previewIdle = 0;
+      },
+      purchased: () => this.celebrateUnlock(true),
+      equipped: (id) => this.celebrateUnlock(false, id),
+      achievements: () => (this.achievementSoundIn = 0.5),
+      denied: () => this.audio.playGame('deny'),
+    });
+    this.trophies = new TrophiesPanel(uiRoot, this.profile);
+    this.trophies.modal.root.addEventListener('transitionend', () => this.syncBadges());
+    this.profile.subscribe((p) => {
+      this.menu.coins.set(p.coins);
+      this.syncBadges();
+    });
+    this.syncBadges();
     this.results = new ResultsScreen(uiRoot, {
       playAgain: () => void this.restart(),
       mainMenu: () => void this.returnToMenu(),
     });
     this.matchHud = new MatchHud(this.hud.root, this.hud.topCenter, this.hud.topRight, this.hud.underXp);
+    this.results.onCoinTick = () => this.audio.playGame('coin');
     // `?bots=N` (debug only) overrides the tier's opponent count; 0 runs a solo session for tests.
     const qBotsRaw = new URLSearchParams(location.search).get('bots');
     const qBots = qBotsRaw === null || qBotsRaw === '' ? NaN : Number(qBotsRaw);
@@ -233,6 +269,7 @@ export class Game {
 
     this.loading.setProgress(0.84, 'Waking up the fruit friends');
     await this.player.build((i, n) => this.loading.setProgress(0.84 + (i / n) * 0.05, 'Waking up the fruit friends'));
+    this.player.setLoadout(this.profile.get().equipped);
     this.scene.add(this.player.root);
     this.controller = new CharacterController(this.world.collisions, STAGES[0].collisionRadius);
 
@@ -334,7 +371,7 @@ export class Game {
 
   private startPlay(): void {
     if (this.flow !== 'menu' || this.busy) return;
-    this.soon.modal.close();
+    this.trophies.modal.close();
     this.setFlow('starting');
     this.player.setViewerFocus(false);
     this.player.setEager(false);
@@ -357,6 +394,83 @@ export class Game {
     this.lastTick = -1;
     this.standingsIn = 0;
     for (const b of this.botStates) b.hero = false;
+    this.rec = Game.emptyRecord();
+    this.recKinds.clear();
+  }
+
+  private static emptyRecord(): MatchRecord {
+    return { rank: 0, participants: 0, won: false, reason: 'timeout', xp: 0, fruit: 0, golden: 0, absorbs: 0, timesAbsorbed: 0, evolutions: 0, kingAt: -1, captures: 0, steals: 0, crownTime: 0, powerups: 0, powerupKinds: 0, duration: 0 };
+  }
+
+  /* ================================================================== */
+  /* Phase 5: wardrobe & trophies                                        */
+  /* ================================================================== */
+
+  private openWardrobe(): void {
+    if (this.flow !== 'menu' || this.busy) return;
+    this.trophies.modal.close();
+    this.menu.hide();
+    this.setFlow('wardrobe');
+    this.menuShot.mode = 'wardrobe';
+    this.previewYaw = this.controller.heading;
+    this.previewSpin = 0;
+    this.previewIdle = 0;
+    this.player.setViewerFocus(true);
+    this.player.setEager(false);
+    this.wardrobe.open();
+  }
+
+  private closeWardrobe(): void {
+    if (this.flow !== 'wardrobe') return;
+    this.wardrobe.close();
+    this.player.setLoadout(this.profile.get().equipped);
+    this.previewStage(0);
+    this.menuShot.mode = 'menu';
+    this.controller.heading = this.previewYaw;
+    this.setFlow('menu');
+    this.menuWaveTimer = 1.2;
+    this.menu.show();
+    this.menu.focusPlay();
+    this.syncBadges();
+  }
+
+  private previewStage(i: number): void {
+    if (i === this.player.stage) return;
+    this.player.setStage(i, 0.6);
+    this.menuShot.subjectScale = STAGES[i].scale;
+    this.player.cheer(0.6);
+  }
+
+  private openTrophies(): void {
+    if (this.flow !== 'menu' || this.busy) return;
+    this.trophies.open();
+    this.syncBadges();
+  }
+
+  private syncBadges(): void {
+    const p = this.profile.get();
+    this.menu.setBadges(p.unseen.items.length, p.unseen.achievements.length);
+  }
+
+  /** 3D + audio feedback for buying (big) or equipping (small) in the wardrobe. */
+  private celebrateUnlock(bought: boolean, id?: string | null): void {
+    const pos = this.controller.position;
+    const scale = STAGES[this.player.stage].scale;
+    if (bought) {
+      this.audio.playGame('purchase');
+      this.effects.confetti(pos, 1.1 * scale);
+      this.effects.burst(pos, 0.9 * scale, '#ffc83d');
+      this.player.cheer(1.5);
+    } else {
+      this.audio.playGame('equip');
+      if (id && COSMETIC_BY_ID.get(id)) this.effects.burst(pos, 0.6 * scale, '#fff4d6');
+      this.player.cheer(0.9);
+    }
+  }
+
+  /** Debug/test: what the player avatar currently wears. */
+  get debugLoadout(): Readonly<Loadout> {
+    return this.player.currentLoadout;
   }
 
   /** After the camera arrives: show the HUD and run the 3-2-1 countdown. */
@@ -446,13 +560,16 @@ export class Game {
     this.input.hasMoved = false;
     this.cam.reset(0);
     this.camBlend = mode === 'menu' ? 0 : 1;
+    this.menuShot.mode = 'menu';
+    this.menuShot.subjectScale = 1;
+    this.menuShot.snap();
     this.hud.resetHints();
     this.timer.reset();
   }
 
   private openSettings(): void {
     if (this.flow === 'paused') this.pauseMenu.modal.close();
-    this.soon.modal.close();
+    this.trophies.modal.close();
     this.settingsPanel.open();
   }
 
@@ -462,7 +579,9 @@ export class Game {
   }
 
   private onBackKey(): void {
-    if (this.soon.modal.isOpen) return this.soon.modal.close();
+    if (this.trophies.modal.isOpen) return this.trophies.modal.close();
+    if (this.settingsPanel.isOpen) return this.settingsPanel.close();
+    if (this.flow === 'wardrobe') return this.closeWardrobe();
     if (this.settingsPanel.isOpen) return this.settingsPanel.close();
     if (this.flow === 'playing' || this.flow === 'countdown') this.pause();
     else if (this.flow === 'paused') this.resume();
@@ -587,6 +706,20 @@ export class Game {
     this.controller.update(dt, { x: ix, z: iz, jump });
     if (playing && this.input.hasMoved) this.hud.hideHints();
 
+    if (this.flow === 'wardrobe') {
+      // Drag to spin with a little inertia; after a few idle seconds, turn back to face the camera.
+      this.previewIdle += dt;
+      this.previewSpin = damp(this.previewSpin, 0, 4, dt);
+      this.previewYaw += this.previewSpin * dt * 0.02;
+      if (this.previewIdle > 3.5) this.previewYaw = dampAngle(this.previewYaw, Math.round(this.previewYaw / (Math.PI * 2)) * Math.PI * 2, 2.2, dt);
+      this.controller.heading = this.previewYaw;
+      this.wardrobe.update(dt);
+    }
+    if (this.achievementSoundIn >= 0) {
+      this.achievementSoundIn -= dt;
+      if (this.achievementSoundIn < 0) this.audio.playGame('achievement');
+    }
+    if (this.flow === 'results') this.results.update(dt);
     if (this.flow === 'menu') {
       this.menuWaveTimer -= dt;
       if (this.menuWaveTimer <= 0) {
@@ -613,7 +746,7 @@ export class Game {
       this.cam.yaw += dt * 0.22;
       this.cam.update(dt, w.controller.position, this.tmpZero);
     } else this.cam.update(dt, pos, this.controller.velocity);
-    this.applyCameraBlend(time);
+    this.applyCameraBlend(time, dt);
     if (this.debugPhoto) {
       const c = this.cam.camera;
       c.position.copy(pos).add(this.debugPhoto.offset);
@@ -732,6 +865,7 @@ export class Game {
         break;
       case 'collect': {
         const p = ps[ev.who];
+        if (p.isPlayer && ev.kind === 'golden') this.rec.golden++;
         if (p.isPlayer) this.onCollect(ev.kind, ev.pos, ev.xp);
         else {
           this.botVisuals.cheer(p.id, 0.6);
@@ -781,6 +915,7 @@ export class Game {
         const cfg = POWERUPS[ev.kind];
         if (p.isPlayer || ev.pos.distanceTo(camPos) < 28) this.effects.collect(ev.pos, cfg.color, true);
         if (p.isPlayer) {
+          this.recKinds.add(ev.kind);
           this.audio.playGame('powerup');
           this.matchHud.showToast(`<b>${cfg.name}</b>${ev.refreshed ? ' refreshed' : '!'}`, 'cream', 1.8);
           this.matchHud.tipOnce(`pu-${ev.kind}`, cfg.tip);
@@ -797,6 +932,7 @@ export class Game {
         break;
       case 'crownCapture': {
         const p = ps[ev.who];
+        if (p.isPlayer) this.rec.captures++;
         this.audio.playGame('crownCapture');
         this.effects.burst(p.controller.position, 0.9 * STAGES[MAX_STAGE].scale, '#ffc83d');
         this.matchHud.showToast(p.isPlayer ? 'You claimed the <b>Golden Crown</b>! Keep it for 20 seconds!' : `<b>${p.name}</b> claimed the Golden Crown!`, 'gold', 3);
@@ -806,6 +942,7 @@ export class Game {
       case 'crownSteal': {
         const to = ps[ev.to];
         const from = ps[ev.from];
+        if (to.isPlayer) this.rec.steals++;
         this.audio.playGame(from.isPlayer ? 'crownLost' : 'crownSteal');
         this.effects.burst(to.controller.position, 0.9 * STAGES[MAX_STAGE].scale, '#ffc83d');
         this.matchHud.showToast(to.isPlayer ? 'You stole the <b>Golden Crown</b>!' : from.isPlayer ? `<b>${to.name}</b> stole your crown!` : `<b>${to.name}</b> stole the crown from <b>${from.name}</b>!`, to.isPlayer ? 'green' : from.isPlayer ? 'red' : 'gold', 2.6);
@@ -825,13 +962,35 @@ export class Game {
     this.setFlow('results');
     this.evolution.cancel();
     this.effects.setGlow(this.controller.position, 1, 1, 0);
-    const won = r.winner === this.playerP.id;
+    // The ranking decides (a crown victory already puts the defender first).
+    const won = r.standings[0].id === this.playerP.id;
     this.audio.playGame(won ? 'victory' : 'defeat');
     const w = this.match.participants[r.winner];
     this.effects.confetti(w.controller.position, 1.2 * STAGES[w.progression.stage].scale);
     this.cam.reset(this.cam.yaw);
     this.matchHud.setMeter(null, 0);
-    this.results.show(r, this.playerP.id);
+    // Phase 5: commit this match to the profile exactly once (coins, stats, bests, achievements).
+    const me = r.standings.find((s) => s.id === this.playerP.id)!;
+    const st = this.playerP.stats;
+    const rec: MatchRecord = {
+      ...this.rec,
+      rank: me.rank,
+      participants: r.standings.length,
+      won,
+      reason: r.reason,
+      xp: me.xp,
+      fruit: st.collected,
+      absorbs: st.absorbed,
+      timesAbsorbed: st.timesAbsorbed,
+      kingAt: st.kingAt,
+      crownTime: st.crownTime,
+      powerups: st.powerups,
+      powerupKinds: this.recKinds.size,
+      duration: r.duration,
+    };
+    const rewards = this.profile.commitMatch(rec);
+    if (rewards.achievements.length) this.achievementSoundIn = 1.6;
+    this.results.show(r, this.playerP.id, rewards);
   }
 
   /** Per-frame HUD data: clock, crown, standings, power-ups, name tags, meters, arrow. */
@@ -992,6 +1151,7 @@ export class Game {
 
   private onEvolutionSwap(to: number): void {
     const king = to === MAX_STAGE;
+    if (this.match.state === 'active') this.rec.evolutions++;
     this.progression.stage = to;
     this.player.setStage(to, 0.55);
     if (king) this.player.setReveal(0);
@@ -1098,7 +1258,7 @@ export class Game {
   }
 
   /** Blend the menu hero shot into the follow camera (position, aim and view offset). */
-  private applyCameraBlend(time: number): void {
+  private applyCameraBlend(time: number, dt: number): void {
     const camera = this.cam.camera;
     const w = window.innerWidth;
     const h = window.innerHeight;
@@ -1109,7 +1269,7 @@ export class Game {
       }
       return;
     }
-    this.menuShot.update(time, this.controller.position, w / h);
+    this.menuShot.update(time, this.controller.position, w / h, dt);
     const e = this.camBlend;
     camera.position.lerpVectors(this.menuShot.position, camera.position, e);
     this.tmpTarget.lerpVectors(this.menuShot.target, this.cam.target, e);

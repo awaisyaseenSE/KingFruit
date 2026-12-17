@@ -250,3 +250,80 @@ export function setCenterAttribute(geometry: THREE.BufferGeometry, x: number, y:
   geometry.setAttribute('aCenter', new THREE.BufferAttribute(arr, 3));
   return geometry;
 }
+
+/**
+ * Phase 5 cosmetic skins: recolours a fruit's painted skin in the fragment shader (after the map
+ * is sampled, before lighting), so seeds, pores, stripes and scales keep their detail.
+ * Hue rotation, saturation, brightness and a luminance-preserving tint, plus an optional
+ * animated rainbow sweep and twinkling specks. The neutral look is an exact identity.
+ * Returns the uniforms; change them to switch skins without recompiling.
+ */
+export interface SkinUniforms {
+  uSkinA: { value: THREE.Vector4 };
+  uSkinTint: { value: THREE.Color };
+  uSkinFx: { value: THREE.Vector2 };
+}
+
+export function applySkinLook(material: THREE.Material): SkinUniforms {
+  const u: SkinUniforms = {
+    uSkinA: { value: new THREE.Vector4(0, 1, 1, 0) },
+    uSkinTint: { value: new THREE.Color(1, 1, 1) },
+    uSkinFx: { value: new THREE.Vector2(0, 0) },
+  };
+  addPatch(material, 'skin', (shader) => {
+    shader.uniforms.uSkinA = u.uSkinA;
+    shader.uniforms.uSkinTint = u.uSkinTint;
+    shader.uniforms.uSkinFx = u.uSkinFx;
+    shader.uniforms.uTime = globalUniforms.uTime;
+    shader.fragmentShader = shader.fragmentShader
+      .replace(
+        '#include <common>',
+        /* glsl */ `#include <common>
+        uniform vec4 uSkinA;   // hue (rad), saturation, brightness, tint mix
+        uniform vec3 uSkinTint;
+        uniform vec2 uSkinFx;  // rainbow (0/1), sparkle amount
+        uniform float uTime;
+        vec3 kfHue(vec3 c, float a) {
+          const vec3 k = vec3(0.57735);
+          float ca = cos(a);
+          return c * ca + cross(k, c) * sin(a) + k * dot(k, c) * (1.0 - ca);
+        }
+        float kfHash(vec2 p) { return fract(sin(dot(p, vec2(127.1, 311.7))) * 43758.5453); }`,
+      )
+      .replace(
+        '#include <map_fragment>',
+        /* glsl */ `#include <map_fragment>
+        {
+          vec3 c = diffuseColor.rgb;
+          float lum = dot(c, vec3(0.299, 0.587, 0.114));
+          #ifdef USE_MAP
+            vec2 kfUv = vMapUv;
+          #else
+            vec2 kfUv = vec2(0.5);
+          #endif
+          vec3 tint = uSkinTint;
+          if (uSkinFx.x > 0.5) {
+            // Rainbow: hue sweeps around the fruit and drifts over time.
+            float h = kfUv.y * 6.2831 * 1.2 + kfUv.x * 3.1416 - uTime * 0.8;
+            tint = 0.55 + 0.45 * cos(h + vec3(0.0, 2.094, 4.189));
+          }
+          c = kfHue(c, uSkinA.x);
+          c = mix(vec3(lum), c, uSkinA.y);
+          // Luminance-preserving tint: keeps the painted light/dark detail.
+          vec3 tinted = tint * (0.35 + lum * 1.35);
+          c = mix(c, tinted, uSkinA.w);
+          c *= uSkinA.z;
+          if (uSkinFx.y > 0.0) {
+            vec2 cell = floor(kfUv * vec2(90.0, 60.0));
+            float star = step(0.975, kfHash(cell));
+            float tw = 0.5 + 0.5 * sin(uTime * 3.0 + kfHash(cell + 7.0) * 40.0);
+            vec2 f = fract(kfUv * vec2(90.0, 60.0)) - 0.5;
+            float dotMask = smoothstep(0.32, 0.0, length(f));
+            c += star * dotMask * tw * uSkinFx.y * vec3(1.0, 0.97, 0.9) * 1.4;
+          }
+          diffuseColor.rgb = c;
+        }`,
+      );
+  });
+  return u;
+}

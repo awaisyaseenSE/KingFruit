@@ -29,6 +29,8 @@ npm run shots:p3                 # Phase 3 screenshots (stages, collectibles, ef
 npm run shots:p4                 # Phase 4 screenshots (crowd, power-ups, absorption, crown, results)
 npm run test:match               # Phase 4 match/AI/crown/results checks (part of npm test)
 npm run sim -- --seeds 1,2,3     # seeded whole-match simulations (balance data; automated, not playtests)
+npm run test:progression         # Phase 5 saves/coins/shop/achievements/fairness checks (part of npm test)
+npm run shots:p5                 # Phase 5 screenshots (wardrobe, sets, trophies, rewards, cosmetics catalogue)
 npm run balance                  # real-time pacing bot
 node scripts/perf-check.mjs      # draw calls / triangles / frame times (menu, gameplay, crowd of Kings, paused); --uncapped
 ```
@@ -39,7 +41,7 @@ installed locally. They rely on the `?debug` hook (`window.__kf.game`).
 ## Architecture
 
 ```
-Game (core/Game.ts)       flow state machine: loading → menu → starting → countdown → playing ⇄ paused → results
+Game (core/Game.ts)       flow state machine: loading → menu (⇄ wardrobe) → starting → countdown → playing ⇄ paused → results
  ├─ SettingsStore / ProfileStore (core/Settings.ts)  LocalStorage, validated, observable
  ├─ AudioManager      Web Audio buses; procedural UI sounds (buttons carry data-sound)
  ├─ UI (ui/)          LoadingScreen, MainMenu, GameHud, PauseMenu, SettingsPanel, ComingSoonPanel, Veil
@@ -65,6 +67,10 @@ Game (core/Game.ts)       flow state machine: loading → menu → starting → 
  │   ├─ PowerUps      4 procedural pickups, pooled slots
  │   └─ CrownObjective  the Golden Crown (beam, descent, held aura); separate from the King's crown
  ├─ BotVisuals        near bots: pooled full rigs per stage; far bots: instanced baked statues
+ ├─ ProfileStore (progression/Profile.ts)  Phase 5 saves: coins, cosmetics, achievements, stats, bests
+ │   └─ Catalog       *all* cosmetics, sets, coin rules, achievements and personal-best definitions
+ ├─ Accessories (characters/)  procedural cosmetics fitted to each fruit; worn via PlayerAvatar.setLoadout
+ ├─ Wardrobe / TrophiesPanel (ui/)  shop with live 3D preview (MenuShot 'wardrobe' framing); achievements & records
  ├─ MatchHud / ResultsScreen (ui/)  timer, crown objective, rank + board, power slots, tags, results
  ├─ FollowCamera      third-person camera
  ├─ Input             keyboard, pointer orbit, VirtualJoystick, hop button
@@ -108,6 +114,12 @@ Key conventions:
   controller, stage stats, fruit, XP, power-ups, absorption and crown rules). Don't give the AI
   hidden XP, extra speed, teleports or knowledge beyond its perception radius; `match-check`
   verifies each bot's XP against its event ledger.
+- **Phase 5: cosmetics are visual only.** Accessories attach to `FruitCharacter.mount`, never
+  add colliders and never touch stage stats; skins go through `applySkinLook` (Classic leaves the
+  material unpatched). Progress is committed once per finished match (`ProfileStore.commitMatch`);
+  abandoned matches earn nothing. New items go in `progression/Catalog.ts` with a builder in
+  `ACCESSORY_BUILDERS` and art in `ui/art/CosmeticArt.ts`. UI buttons are built once and reused
+  (the leak checks count listeners).
 - **Phase 4: match rules live in `gameplay/MatchConfig.ts`.** The match ends only through
   `Match.end` (guarded, exactly once). Bot rendering must stay pooled: never create a renderer,
   scene, loop or new geometry per opponent.
@@ -131,7 +143,7 @@ Key conventions:
 ## Definition of done (any visual or gameplay task)
 
 - `npm run build` passes with no TypeScript errors.
-- `npm test` passes (physics 11/11, touch 7/7, UI 40/40, gameplay 21/21, match 94/94), or the checks are updated with the new expectations.
+- `npm test` passes (physics 11/11, touch 7/7, UI 40/40, gameplay 21/21, match 94/94, progression 68/68), or the checks are updated with the new expectations.
 - Screenshots reviewed at desktop and mobile sizes (`npm run shots`, `npm run shots:ui`); no console
   errors in `screenshots/**/*-console.log`.
 - PROJECT_STATUS.md updated.

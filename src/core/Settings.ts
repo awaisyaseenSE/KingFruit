@@ -1,5 +1,6 @@
 /**
- * Persistent player settings and profile, stored in LocalStorage.
+ * Persistent player settings, stored in LocalStorage (the player's progress lives in
+ * `progression/Profile.ts`).
  *
  * Everything is versioned and validated on load, so a corrupted or outdated entry falls back to
  * defaults instead of breaking the game. Storage failures (private mode, quota) are ignored:
@@ -23,12 +24,7 @@ export interface GameSettings {
   sfxVolume: number;
 }
 
-export interface PlayerProfile {
-  coins: number;
-}
-
 const SETTINGS_KEY = 'kingfruit.settings.v1';
-const PROFILE_KEY = 'kingfruit.profile.v1';
 
 const prefersReducedMotion = (): boolean =>
   typeof window !== 'undefined' && window.matchMedia?.('(prefers-reduced-motion: reduce)').matches === true;
@@ -120,19 +116,5 @@ export class SettingsStore {
   subscribe(listener: Listener): () => void {
     this.listeners.add(listener);
     return () => this.listeners.delete(listener);
-  }
-}
-
-/** Player profile (coins for now). Coins are earned in a later phase; the balance starts at zero. */
-export class ProfileStore {
-  private value: PlayerProfile;
-
-  constructor() {
-    const raw = readJson(PROFILE_KEY);
-    this.value = { coins: Math.floor(clampNum(raw?.coins, 0, 1e9, 0)) };
-  }
-
-  get(): Readonly<PlayerProfile> {
-    return this.value;
   }
 }
