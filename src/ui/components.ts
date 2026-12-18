@@ -24,9 +24,29 @@ export class CoinCounter {
     this.el.setAttribute('aria-label', `${amount} coins`);
   }
 
+  private shown = 0;
+  private target = 0;
+
   set(amount: number): void {
+    this.shown = this.target = amount;
     this.value.textContent = formatNumber(amount);
     this.el.setAttribute('aria-label', `${amount} coins`);
+  }
+
+  /** Count up (or down) to `amount` over about a second; drive with `update(dt)`. */
+  animateTo(amount: number): void {
+    this.target = amount;
+    this.el.setAttribute('aria-label', `${amount} coins`);
+    if (amount > this.shown) this.el.classList.add('is-gain');
+  }
+
+  update(dt: number): void {
+    if (this.shown === this.target) return;
+    const diff = this.target - this.shown;
+    const step = Math.sign(diff) * Math.max(1, Math.ceil(Math.abs(diff) * Math.min(1, dt * 4)));
+    this.shown = Math.abs(step) >= Math.abs(diff) ? this.target : this.shown + step;
+    this.value.textContent = formatNumber(this.shown);
+    if (this.shown === this.target) this.el.classList.remove('is-gain');
   }
 }
 

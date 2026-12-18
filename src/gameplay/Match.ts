@@ -7,7 +7,7 @@ import { BotBrain, type BotWorld } from './BotBrain';
 import type { Collectibles, Collector } from './Collectibles';
 import type { CrownObjective } from './CrownObjective';
 import { MAX_STAGE, STAGES, type CollectibleKind } from './Evolution';
-import { ABSORB, BOT_ROSTER, CROWN, MATCH, POWERUPS, POWERUP_RULES, type Personality, type PowerUpKind } from './MatchConfig';
+import { ABSORB, BOT_ROSTER, CROWN, DASH, MATCH, POWERUPS, POWERUP_RULES, type Personality, type PowerUpKind } from './MatchConfig';
 import { activePowerCount, canAbsorb, createParticipant, resetParticipant, type Participant } from './Participant';
 import type { PowerUps, PowerUpTaker } from './PowerUps';
 
@@ -18,7 +18,7 @@ import type { PowerUps, PowerUpTaker } from './PowerUps';
  *   idle ──start()──► countdown (3-2-1) ──► active ──► ended (exactly once)
  *
  * Frame order inside `update` (deterministic, ids ascending where it matters):
- *   timers → bot movement → separation → fruit → power-ups → absorption → evolution →
+ *   timers → bot movement (and bot dashes) → separation → fruit → power-ups → absorption → evolution →
  *   crown (capture / steal / defence) → time-out.
  * A crown defence that completes on the same frame as the time-out wins by crown.
  *
@@ -55,6 +55,7 @@ export type MatchEvent =
   | { type: 'respawn'; who: number }
   | { type: 'powerup'; who: number; kind: PowerUpKind; pos: THREE.Vector3; refreshed: boolean }
   | { type: 'powerupEnd'; who: number; kind: PowerUpKind }
+  | { type: 'dash'; who: number; pos: THREE.Vector3; dirX: number; dirZ: number }
   | { type: 'crownSpawn'; by: number }
   | { type: 'crownCapture'; who: number }
   | { type: 'crownSteal'; from: number; to: number }
@@ -215,7 +216,42 @@ export class Match {
   speedFactor(p: Participant): number {
     const boost = p.power.speed > 0 ? POWERUP_RULES.speedMultiplier : 1;
     const crown = this.crown.state === 'held' && this.crown.holder === p.id ? CROWN.holderSpeed : 1;
-    return boost * crown;
+    const dash = p.dash > 0 ? DASH.speedMultiplier : 1;
+    return boost * crown * dash;
+  }
+
+  /** Is `p` allowed to dash right now (alive, match running, off cooldown, not carrying the crown)? */
+  canDash(p: Participant): boolean {
+    if (this.state !== 'active' || !p.alive || p.dashCooldown > 0 || p.dash > 0) return false;
+    return !(this.crown.state === 'held' && this.crown.holder === p.id);
+  }
+
+  /**
+   * Dash: a short burst at `DASH.speedMultiplier`, starting at full speed in the given world
+   * direction (or the way the fruit faces when there is no input). Clears any absorb progress on
+   * `p`; nobody can absorb a dashing fruit. Same rule for the player and every bot.
+   */
+  tryDash(p: Participant, dirX: number, dirZ: number): boolean {
+    if (!this.canDash(p)) return false;
+    let l = Math.hypot(dirX, dirZ);
+    if (l < 0.2) {
+      dirX = Math.sin(p.controller.heading);
+      dirZ = Math.cos(p.controller.heading);
+      l = 1;
+    }
+    dirX /= l;
+    dirZ /= l;
+    p.dash = DASH.duration;
+    p.dashCooldown = DASH.cooldown;
+    p.absorbProgress = 0;
+    p.absorbBy = -1;
+    p.stats.dashes++;
+    const speed = p.controller.tuning.maxSpeed * this.speedFactor(p);
+    p.controller.velocity.x = dirX * speed;
+    p.controller.velocity.z = dirZ * speed;
+    const ev: MatchEvent = { type: 'dash', who: p.id, pos: p.controller.position.clone(), dirX, dirZ };
+    (this.inUpdate ? this.events : this.pending).push(ev);
+    return true;
   }
 
   /** Movement stats, collision radius for a participant's current stage. */
@@ -273,6 +309,8 @@ export class Match {
     // 1. Timers: protection, power-ups, respawns.
     for (const p of ps) {
       p.protectedFor = Math.max(0, p.protectedFor - dt);
+      p.dash = Math.max(0, p.dash - dt);
+      p.dashCooldown = Math.max(0, p.dashCooldown - dt);
       for (const k of Object.keys(p.power) as PowerUpKind[]) {
         if (p.power[k] <= 0) continue;
         p.power[k] = Math.max(0, p.power[k] - dt);
@@ -291,7 +329,8 @@ export class Match {
       if (p.isPlayer) continue;
       const brain = this.brains[p.id]!;
       p.controller.speedScale = this.speedFactor(p);
-      const intent = p.alive ? brain.update(dt, view) : { x: 0, z: 0, jump: false };
+      const intent = p.alive ? brain.update(dt, view) : { x: 0, z: 0, jump: false, dash: false };
+      if (intent.dash && this.tryDash(p, intent.x, intent.z)) p.controller.speedScale = this.speedFactor(p);
       p.controller.update(dt, intent);
     }
 
@@ -470,6 +509,7 @@ export class Match {
     v.absorbProgress = 0;
     v.absorbBy = -1;
     v.stealProgress = 0;
+    v.dash = 0;
     v.power.speed = v.power.shield = v.power.magnet = v.power.double = 0;
     v.cooldownFrom.set(a.id, now + ABSORB.repeatCooldown);
     v.controller.velocity.set(0, 0, 0);

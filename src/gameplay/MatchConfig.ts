@@ -68,6 +68,26 @@ export const CROWN = {
   stealDecay: 1.5,
 };
 
+/**
+ * Dash (Phase 6 review, owner request): everyone's own escape tool, so a small fruit isn't
+ * helpless against a bigger, faster one. Same rule for the player and every bot.
+ *
+ * While dashing nobody can absorb you, and any absorb progress on you is cleared. The crown is
+ * heavy: its holder can't dash, so the crown contest is unchanged.
+ */
+export const DASH = {
+  /** Speed multiplier while dashing (the burst starts at full speed, no acceleration ramp). */
+  speedMultiplier: 2.1,
+  /** Seconds the burst lasts. */
+  duration: 0.3,
+  /** Seconds before the next dash. */
+  cooldown: 5,
+  /** Bots dash when absorb progress on them passes this (they react, not foresee)... */
+  botPanicProgress: 0.3,
+  /** ...or when a fleeing bot's threat is this close (m, centre to centre beyond both radii). */
+  botPanicGap: 1.2,
+};
+
 export type PowerUpKind = 'speed' | 'shield' | 'magnet' | 'double';
 
 export interface PowerUpConfig {

@@ -24,6 +24,10 @@ export interface Participant {
   pop: number;
   /** Remaining seconds of each active power-up (0 = inactive). */
   power: Record<PowerUpKind, number>;
+  /** Seconds left of the current dash burst (0 = not dashing). */
+  dash: number;
+  /** Seconds until the next dash is ready (0 = ready). */
+  dashCooldown: number;
   /** Absorption in progress against this participant. */
   absorbBy: number;
   absorbProgress: number;
@@ -40,6 +44,7 @@ export interface ParticipantStats {
   timesAbsorbed: number;
   crownTime: number;
   powerups: number;
+  dashes: number;
   xpLost: number;
   /** Match time at which this participant became King (-1 = never). */
   kingAt: number;
@@ -67,11 +72,13 @@ export function createParticipant(
     protectedFor: 0,
     pop: 1,
     power: { speed: 0, shield: 0, magnet: 0, double: 0 },
+    dash: 0,
+    dashCooldown: 0,
     absorbBy: -1,
     absorbProgress: 0,
     cooldownFrom: new Map(),
     stealProgress: 0,
-    stats: { collected: 0, absorbed: 0, timesAbsorbed: 0, crownTime: 0, powerups: 0, xpLost: 0, kingAt: -1 },
+    stats: { collected: 0, absorbed: 0, timesAbsorbed: 0, crownTime: 0, powerups: 0, dashes: 0, xpLost: 0, kingAt: -1 },
   };
 }
 
@@ -83,20 +90,21 @@ export function resetParticipant(p: Participant): void {
   p.protectedFor = 0;
   p.pop = 1;
   p.power.speed = p.power.shield = p.power.magnet = p.power.double = 0;
+  p.dash = p.dashCooldown = 0;
   p.absorbBy = -1;
   p.absorbProgress = 0;
   p.cooldownFrom.clear();
   p.stealProgress = 0;
-  Object.assign(p.stats, { collected: 0, absorbed: 0, timesAbsorbed: 0, crownTime: 0, powerups: 0, xpLost: 0, kingAt: -1 });
+  Object.assign(p.stats, { collected: 0, absorbed: 0, timesAbsorbed: 0, crownTime: 0, powerups: 0, dashes: 0, xpLost: 0, kingAt: -1 });
 }
 
 export const activePowerCount = (p: Participant): number => (Object.values(p.power) as number[]).filter((t) => t > 0).length;
 
-/** Can `a` absorb `b` right now (stage gap, protection, shields, anti-farming)? */
+/** Can `a` absorb `b` right now (stage gap, protection, shields, dashing, anti-farming)? */
 export function canAbsorb(a: Participant, b: Participant, now: number, minGap: number): boolean {
   if (!a.alive || !b.alive || a === b) return false;
   if (a.progression.stage - b.progression.stage < minGap) return false;
-  if (b.protectedFor > 0 || b.power.shield > 0) return false;
+  if (b.protectedFor > 0 || b.power.shield > 0 || b.dash > 0) return false;
   if ((b.cooldownFrom.get(a.id) ?? -1) > now) return false;
   return true;
 }

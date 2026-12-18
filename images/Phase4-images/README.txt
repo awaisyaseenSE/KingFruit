@@ -1,0 +1,37 @@
+KING FRUIT: CROWN RUSH — PHASE 4 VISUAL REFERENCES
+=================================================
+Original AI-generated concept art, created with built-in image generation. These are not actual game screenshots, 3D meshes, or ready-to-ship assets. They supplement the approved Phase 1–3 art direction. Do not copy this artwork into the production build.
+
+INSTALL
+Extract the archive directly inside the existing project's images/ directory. The resulting folder should be images/Phase4-images/. Preserve earlier references and all working project files.
+
+FOR CLAUDE
+Read the existing AGENTS.md, README.md, GAME_DESIGN.md, ART_DIRECTION.md, ROADMAP.md, PROJECT_STATUS.md and ASSET_LICENSES.md before coding. Recursively inspect all references and accompanying notes. The current garden, six characters, movement, collection, evolution and premium Phase 2 UI are already implemented: DO NOT rebuild them. Reuse the existing models and design system.
+
+COMPETITIVE GAMEPLAY
+- AI Competitive Arena: composition and clarity for multiple fruit competitors. The concept may include fruit types not implemented; preserve the existing five collectible types and rare golden fruit.
+- Size-Based Chase: playful, nonviolent pursuit; use readable size differences and subtle cues.
+- Crown Spawn: separate competitive crown above the existing royal platform, with a recognizable gold beam. Do not redesign the platform.
+- Crown Holder Chase: visualize the objective with a separate glowing trophy crown or aura. Only final-stage Kings may capture or steal it; smaller rivals are illustrative background characters, not eligible crown stealers.
+
+POWER-UPS
+- Speed Boost: cyan lightning orb with wings.
+- Golden Shield: gold shield badge.
+- Fruit Magnet: red horseshoe magnet.
+- Double XP: purple double-star charm.
+Use distinct recognizable silhouettes, lightweight 3D geometry, restrained glow and clear duration indicators. The four individual power-up images are cropped from the lineup.
+
+UI / UX
+Use the Phase 2 UI system as the actual foundation. New concepts illustrate simple stats, clear HUD, gold crown defense countdown, and premium yet friendly results screens. UI markers and any suggested statistics in concept art are illustrative, never fake live data. Keep the play area clear and mobile controls unobstructed. The victory and defeat screens should show actual match outcomes and statistics.
+
+PHASE 4 SCOPE
+Add offline AI competition, fair size-based absorption and respawn, four power-ups, a match timer, leaderboard, crown objective and results screens. Objective possession is distinct from the cosmetic crown on King Watermelon. Use a configurable 20-second continuous defense countdown. Initial match duration is five minutes, subject to playtesting. No shop, persistent coin economy, new maps, online multiplayer or ads yet.
+
+PERFORMANCE
+Phase 3 reports 1.065–1.180 million triangles/frame on Medium before multiple bots. Reuse meshes/materials, pool entities, add appropriate LOD, stagger AI updates, use spatial queries, cap particles and profile crowded scenes. Verify match-state logic, pause/restart, repeated sessions and mobile layouts. Capture real screenshots and separate verified test results from estimates.
+
+GENERATION BRIEF 1
+Use case: stylized-concept. Create an ORIGINAL premium cartoon 3D browser game Phase 4 art-direction sheet for King Fruit: Crown Rush. Landscape 3x2 contact sheet (exactly six equal square panels arranged 3 columns, 2 rows with clean narrow dark dividers, no overlap). Style: joyful glossy sculpted fruit mascots, large sparkling expressive brown eyes, tiny rounded hands and feet, colorful harmonious natural garden, soft shadows, curved cobblestone path, fruit trees, pond, rounded plants, royal gold accents, red carpet and gold-trimmed marble royal platform. Top left: third-person slightly elevated arcade gameplay scene with cherry player and other cute strawberry, orange, mango, pineapple fruit AI rivals roaming the lush garden, distinct fruit pickups on path, logical spacing, game-camera composition. Top middle: larger cartoon pineapple chasing a small red cherry, clearly readable silhouettes, playful harmless chase not fighting, no violence, subtle motion trail. Top right: isolated stylized 3D power-up pickup lineup of four distinct hovering objects on pale cream background: cyan winged lightning speed orb, luminous gold shield badge, red horseshoe magnet, violet glowing double-star XP charm, no words. Bottom left: beautiful floating golden royal objective crown hovering above a red velvet cushion atop gold-trimmed marble dais, glowing vertical column of light, small distant fruit rivals gathering. Bottom middle: King Watermelon (green stripes, ornate jeweled gold cosmetic crown and red cape with white fur trim, tiny limbs) holds a separate glowing magical trophy crown above him, chased by cute fruit rivals, clear gameplay visual, no weapons. Bottom right: polished original casual arcade victory results screen mockup in green and gold, joyful King Watermelon mascot with golden crown and confetti on a royal podium, one prominent golden replay button with a triangular play icon, two compact score panels with crown and fruit collectible icons, NO letters or nonsense text anywhere. Game art quality benchmark, no existing copyrighted IP, no logos, no watermarks. Each separate panel must be self-contained, clearly distinct and crop-ready. Avoid generic low-poly and excessive glow.
+
+GENERATION BRIEF 2
+Create an original premium game UI CONCEPT SHEET for a cute glossy 3D fruit arcade game named King Fruit: Crown Rush. Landscape image arranged as EXACTLY 2 columns and 2 rows, four matching 3:2-ish wide panels separated by narrow dark dividers with no overlaps. Use a cohesive green, gold, warm cream interface style with layered rounded polished UI, clear visual hierarchy, not a generic web dashboard. Underlying garden: lush soft rounded cartoon environment with cobblestone paths, fruit trees, flowers and royal marble platform. Mascots: cute glossy red cherry, strawberry, orange, mango, pineapple and striped green watermelon king wearing gold crown and red cape. Top left: actual-style elevated third-person competitive arena concept with sparse HUD, small fruit portrait with XP bar at upper left, compact centered timer, compact rank panel at upper right, no modal. Top right: crown possession UI concept during gameplay, King Watermelon holding a distinct luminous trophy crown, two rival King Watermelons chasing behind him, a compact gold progress bar at top center showing a defense countdown, clear scene with minimal HUD; no fake player names. Bottom left: full-screen victory results concept with large simple readable heading 'VICTORY', celebratory King Watermelon with crown, soft confetti, two compact stats cards, prominent gold 'PLAY AGAIN' button and subtle 'MAIN MENU' button. Bottom right: friendly defeat results concept with large readable heading 'TRY AGAIN', cute slightly disappointed but hopeful cherry mascot alongside trophy winner in small background, compact stats cards, gold 'PLAY AGAIN' button and subtle 'MAIN MENU' button. Avoid any other text or numbers, use unobtrusive simple graphical placeholders inside stat cards for concept purposes only. Original game art, no existing brands, no watermarks, consistent color harmony and component styling. The four panels are conceptual art direction references, not literal screenshots. Preserve open gameplay area, no visual clutter.

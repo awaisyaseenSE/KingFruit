@@ -1,5 +1,14 @@
 import * as THREE from 'three';
-import { clamp, damp } from '../utils/math';
+import { angleDelta, clamp, damp, dampAngle } from '../utils/math';
+
+/** Auto-follow: how fast the camera swings behind the direction of travel (1/s at full speed). */
+const FOLLOW_RATE = 1.7;
+/** Seconds after a manual orbit before auto-follow resumes. */
+const MANUAL_HOLD = 1.6;
+/** Seconds of running before auto-follow reaches full strength. */
+const FOLLOW_RAMP = 0.6;
+/** Stick directions within this angle of "forward" steer with the camera (radians, 60°). */
+const FORWARDISH = Math.PI / 3;
 import { groundHeight } from '../world/WorldLayout';
 
 /**
@@ -26,6 +35,22 @@ export class FollowCamera {
   private readonly lookAhead = new THREE.Vector3();
   private readonly desired = new THREE.Vector3();
   private initialised = false;
+  /**
+   * Input frame for camera-relative movement. It follows the camera, except that it stays put
+   * while a sideways or backward direction is held, so auto-follow can swing the camera around
+   * without the "back" direction swinging with it (which would make the fruit run in circles).
+   * It snaps back to the camera when the controls are released or the direction changes a lot.
+   */
+  private moveYaw = 0;
+  private lockAngle: number | null = null;
+  /** Time left before auto-follow resumes after the player orbited the camera by hand. */
+  private manualHold = 0;
+  /** Swing the camera behind the direction of travel (off while the player orbits manually). */
+  autoFollow = true;
+  /** Auto-follow speed multiplier (halved by the Reduce Motion setting). */
+  followScale = 1;
+  /** 0..1 ramp while moving, so a quick step back doesn't whip the camera round. */
+  private followRamp = 0;
 
   static readonly MIN_DISTANCE = 7;
   static readonly MAX_DISTANCE = 18;
@@ -41,6 +66,59 @@ export class FollowCamera {
 
   get right(): THREE.Vector2 {
     return new THREE.Vector2(Math.cos(this.yaw), -Math.sin(this.yaw));
+  }
+
+  /** Forward / right of the movement input frame (see `moveYaw`). */
+  get inputForward(): THREE.Vector2 {
+    return new THREE.Vector2(-Math.sin(this.moveYaw), -Math.cos(this.moveYaw));
+  }
+
+  get inputRight(): THREE.Vector2 {
+    return new THREE.Vector2(Math.cos(this.moveYaw), -Math.sin(this.moveYaw));
+  }
+
+  /**
+   * Update the movement input frame from this frame's stick/keys (x = right, y = forward).
+   * Call before reading `inputForward` / `inputRight`.
+   */
+  updateInputFrame(dt: number, moveX: number, moveY: number): void {
+    if (Math.hypot(moveX, moveY) < 0.12) {
+      this.moveYaw = this.yaw;
+      this.lockAngle = null;
+      return;
+    }
+    const a = Math.atan2(moveX, moveY); // 0 = forward, +π/2 = right, ±π = back
+    if (this.lockAngle === null || Math.abs(angleDelta(this.lockAngle, a)) > FORWARDISH) {
+      // New or clearly changed direction: read it relative to what is on screen now.
+      this.moveYaw = this.yaw;
+      this.lockAngle = a;
+    } else if (Math.abs(a) < FORWARDISH) {
+      // Forward-ish: steer with the camera (W+D curves round, like a chase camera).
+      this.moveYaw = dampAngle(this.moveYaw, this.yaw, FOLLOW_RATE * 1.6, dt);
+    }
+    // Sideways / backward: keep the frame, so the fruit keeps its course while the camera swings.
+  }
+
+  /**
+   * Auto-follow: ease the camera round behind the direction of travel, scaled by speed so a small
+   * step back doesn't spin the view. Paused for a moment after a manual orbit.
+   */
+  follow(dt: number, vel: THREE.Vector3, refSpeed: number): void {
+    if (this.manualHold > 0) {
+      this.manualHold -= dt;
+      return;
+    }
+    if (!this.autoFollow) return;
+    const speed = Math.hypot(vel.x, vel.z);
+    if (speed < 1) {
+      this.followRamp = 0;
+      return;
+    }
+    this.followRamp = Math.min(1, this.followRamp + dt / FOLLOW_RAMP);
+    const behind = Math.atan2(-vel.x, -vel.z);
+    const ramp = this.followRamp * this.followRamp * (3 - 2 * this.followRamp);
+    const strength = clamp((speed - 1) / Math.max(1, refSpeed - 1), 0, 1) * ramp;
+    this.yaw = dampAngle(this.yaw, behind, FOLLOW_RATE * this.followScale * strength, dt);
   }
 
   /** Frame a bigger or smaller character; eases over about a second unless `instant`. */
@@ -61,6 +139,10 @@ export class FollowCamera {
   /** Back to the default framing behind the player; the next update snaps instead of easing. */
   reset(yaw = 0): void {
     this.yaw = yaw;
+    this.moveYaw = yaw;
+    this.lockAngle = null;
+    this.manualHold = 0;
+    this.followRamp = 0;
     this.pitch = FollowCamera.DEFAULT_PITCH;
     this.distance = this.preferredDistance;
     this.initialised = false;
@@ -68,6 +150,11 @@ export class FollowCamera {
 
   applyInput(yawDelta: number, pitchDelta: number, zoomDelta: number): void {
     this.yaw += yawDelta;
+    if (yawDelta !== 0) {
+      // A manual orbit turns the controls with it and pauses auto-follow briefly.
+      this.moveYaw += yawDelta;
+      this.manualHold = MANUAL_HOLD;
+    }
     this.pitch = clamp(this.pitch + pitchDelta, 0.3, 1.1);
     this.distance = clamp(this.distance + zoomDelta, FollowCamera.MIN_DISTANCE, FollowCamera.MAX_DISTANCE);
   }

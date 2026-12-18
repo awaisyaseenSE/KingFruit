@@ -22,7 +22,7 @@ holding the **Golden Crown** on the Royal Platform when time runs out. The final
 | World | **Fruit Paradise**: a ~100 m wide valley with a central plaza, curved cobblestone paths, a lily pond with an arched bridge, fruit orchards, flower beds, rocks and a forest ring framed by hills. |
 | Hero | **Cherry**: playable, fully rigged procedural character with idle, blink, gaze, walk/run, hop, landing squash and expression blending. |
 | Movement | Camera-relative analog movement, acceleration/deceleration, fast reversal, responsive turning, hop with coyote time and jump buffering, step-up onto platform tiers, arched bridge walking. |
-| Camera | Elevated third-person follow with look-ahead, user orbit/zoom, terrain clearance, and foliage that never hides the player. |
+| Camera | Elevated third-person follow with look-ahead, user orbit/zoom, terrain clearance, and foliage that never hides the player. (Phase 6 review: now also auto-follows the direction of travel; see §7.) |
 | Collision | Trees, bushes, rocks, pedestal, bollards, banner poles, bridge rails, pond (blocked except the bridge), world boundary. |
 | Objective marker | The Royal Platform with an empty velvet cushion and a floating golden halo marking where the crown will appear. |
 
@@ -269,6 +269,49 @@ on phones).
 tampered save falls back safely, and Phase 2 coin balances (v1) are migrated. If storage is
 unavailable, the game keeps working for the session.
 
+## 2f. Phase 6 scope (built): polish and optimisation
+
+Phase 6 adds feel, sound and robustness. The only rule change is the **Dash**, added during
+the owner's review (below).
+
+- **Dash (owner review request, 2026-12-18): "the other fruit absorb me and I'm slower; give
+  me a way to protect myself".** Bigger stages are faster (6.2 → 7.45 m/s), so a small fruit
+  could not outrun a hunter. Everyone, player and bots, now has a Dash. The numbers live in
+  `DASH` (`gameplay/MatchConfig.ts`).
+  - **Controls:** `Shift` on a keyboard. On touch devices, a **Dash** button sits above-left
+    of Hop, or above Hop on phones narrower than 380 px.
+  - **Effect:** a 0.3 s burst at 2.1× top speed that starts at full speed. Then a 5 s cooldown,
+    shown as a ring on the button or on the HUD chip (bottom left on desktop).
+  - **Protection:** starting a dash clears any absorb progress on you, and nobody can absorb a
+    dashing fruit.
+  - **Crown:** the holder can't dash. The crown is heavy, and this keeps the crown contest
+    unchanged.
+  - **Bots** use exactly the same rule. They dash only to escape: when absorb progress on them
+    passes 30%, or when a threat is within 1.2 m while they flee.
+  - **Help text:** the danger tip and the "Escape!" meter say "Shift to dash" or "Tap Dash".
+    On touch screens, match tips wait until the control hints have gone, since they share the
+    same space.
+
+- **Music** (`src/audio/Music.ts`): procedural tracks for the menu, the match and the crown
+  phase (the match theme, faster), plus a results loop, a victory fanfare and a defeat phrase.
+  Tracks crossfade. Pause ducks the music. Music and sound effects have separate volume sliders
+  (Settings); the "Coming soon" tag on Music is gone. Audio starts on the first tap or key, as
+  browsers require.
+- **Effects:** pickup flash and ring; an evolution light column; crown sparkles; Fruit Magnet
+  motes; victory fireworks; pond ripples and splashes. See ART_DIRECTION §12.
+- **Mobile:**
+  - The joystick follows the thumb past its rim, so you can reverse without lifting. Its size
+    scales with the screen (48–72 px of travel), and the dead zone is smaller (8%).
+  - Pinch zoom (including iOS Safari gestures), double-tap zoom, long-press menus, text selection
+    and page dragging are blocked. Scrollable panels still scroll.
+- **Adaptive quality:** if frames average slower than ~45 fps over 2 s, the render resolution
+  steps down by 10%, to 60% at most. After three smooth windows (~58 fps) it steps back up. The
+  `?debug` overlay shows the current scale. This sits on top of the existing Low / Medium / High
+  tiers (Settings → Quality, Auto by default).
+- **There is no character selection.** The game is designed around evolving from Cherry to
+  King, and every match starts as a Cherry. The Wardrobe's fruit picker previews cosmetics on
+  every stage, and that is where the "character" polish went.
+
 ## 3. Core loop *(original proposal; superseded by §2d for Phase 4)*
 
 1. **Spawn** as a Cherry at a random path entrance.
@@ -315,8 +358,19 @@ Power-ups spawn from floating fruit-crates along the paths.
 
 ## 7. Controls and feel
 
-- Movement is camera-relative; the camera never auto-rotates while the player is steering (no
-  motion sickness).
+- Movement is camera-relative.
+- **Auto-follow camera (Phase 6 review, owner request):** while the fruit runs, the camera eases
+  round behind its direction of travel, so running "back" toward the camera turns the view and
+  shows the way ahead.
+  - It builds up over 0.6 s of running, so a quick step back barely moves it. A full 180° turn
+    takes about 1.5 s.
+  - It pauses for 1.6 s after a manual orbit (drag, Q/E), and runs at half speed with Reduce
+    Motion.
+  - While a sideways or backward direction is held, the movement frame stays locked. Holding
+    S therefore runs in a straight line as the camera swings (no circling). Releasing the
+    controls, or a large direction change, re-reads the input relative to the screen.
+    Forward-ish directions steer with the camera, so W+D curves round.
+  - This replaces the Phase 1 rule "the camera never auto-rotates while steering".
 - Max speed 6.2 m/s. Acceleration 26 m/s² and deceleration 22 m/s², with 1.8× when reversing, so
   starts feel snappy and stops feel soft.
 - Hop: 7.4 m/s impulse, 26 m/s² gravity, 0.12 s coyote time, 0.14 s input buffer.

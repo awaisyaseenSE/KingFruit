@@ -1,13 +1,17 @@
 import { isTouchDevice } from '../core/Quality';
+import { glyph } from '../ui/art/icons';
 import { VirtualJoystick } from './VirtualJoystick';
 
 /**
- * Unified input: keyboard (WASD / arrows / Space), floating touch joystick, touch hop
- * button, and camera orbit (mouse drag, touch drag on the right half, Q/E keys, wheel/pinch zoom).
+ * Unified input: keyboard (WASD / arrows / Space hop / Shift dash), floating touch joystick,
+ * touch Hop and Dash buttons, and camera orbit (mouse drag, touch drag on the right half, Q/E keys, wheel/pinch zoom).
  */
 export class Input {
   private readonly keys = new Set<string>();
   private jumpQueued = false;
+  private dashQueued = false;
+  /** The touch Dash button (null on keyboard devices); the HUD draws its cooldown ring. */
+  readonly dashButton: HTMLButtonElement | null = null;
   private readonly joystick: VirtualJoystick | null = null;
   /** Accumulated camera orbit (radians) and zoom deltas, consumed each frame. */
   private orbitDelta = 0;
@@ -52,6 +56,7 @@ export class Input {
         this.jumpQueued = true;
         e.preventDefault();
       }
+      if (e.code === 'ShiftLeft' || e.code === 'ShiftRight') this.dashQueued = true;
       if (e.code.startsWith('Arrow')) e.preventDefault();
     });
     window.addEventListener('keyup', (e) => this.keys.delete(e.code));
@@ -126,6 +131,24 @@ export class Input {
       jump.addEventListener('pointercancel', release);
       jump.addEventListener('pointerleave', release);
       uiRoot.appendChild(jump);
+
+      const dash = document.createElement('button');
+      dash.className = 'dash-button';
+      dash.type = 'button';
+      dash.setAttribute('aria-label', 'Dash');
+      dash.innerHTML = `<span class="dash-button__ring"></span><span class="dash-button__icon">${glyph('dash')}</span><span class="dash-button__label">Dash</span>`;
+      dash.addEventListener('pointerdown', (e) => {
+        e.preventDefault();
+        if (!this.enabled) return;
+        this.dashQueued = true;
+        dash.classList.add('is-pressed');
+      });
+      const releaseDash = () => dash.classList.remove('is-pressed');
+      dash.addEventListener('pointerup', releaseDash);
+      dash.addEventListener('pointercancel', releaseDash);
+      dash.addEventListener('pointerleave', releaseDash);
+      uiRoot.appendChild(dash);
+      this.dashButton = dash;
     }
   }
 
@@ -144,6 +167,7 @@ export class Input {
   reset(): void {
     this.keys.clear();
     this.jumpQueued = false;
+    this.dashQueued = false;
     this.orbitDelta = 0;
     this.pitchDelta = 0;
     this.zoomDelta = 0;
@@ -185,6 +209,13 @@ export class Input {
     this.jumpQueued = false;
     if (j) this.hasMoved = true;
     return j;
+  }
+
+  /** True once per Dash press (Shift or the touch Dash button). */
+  consumeDash(): boolean {
+    const d = this.dashQueued;
+    this.dashQueued = false;
+    return d;
   }
 
   /** Camera input since last frame: yaw (rad), pitch (rad), zoom (metres). */

@@ -31,6 +31,7 @@ npm run test:match               # Phase 4 match/AI/crown/results checks (part o
 npm run sim -- --seeds 1,2,3     # seeded whole-match simulations (balance data; automated, not playtests)
 npm run test:progression         # Phase 5 saves/coins/shop/achievements/fairness checks (part of npm test)
 npm run shots:p5                 # Phase 5 screenshots (wardrobe, sets, trophies, rewards, cosmetics catalogue)
+npm run test:qa                  # Phase 6 QA (buttons, fruits, full match, audio, adaptive quality, sizes, WebKit)
 npm run balance                  # real-time pacing bot
 node scripts/perf-check.mjs      # draw calls / triangles / frame times (menu, gameplay, crowd of Kings, paused); --uncapped
 ```
@@ -114,6 +115,22 @@ Key conventions:
   controller, stage stats, fruit, XP, power-ups, absorption and crown rules). Don't give the AI
   hidden XP, extra speed, teleports or knowledge beyond its perception radius; `match-check`
   verifies each bot's XP against its event ledger.
+- **Phase 6: audio and adaptive quality.** Music lives in `audio/Music.ts` (note patterns +
+  small synths on the music bus; a look-ahead scheduler on the audio clock is the one allowed
+  `setInterval`). Never add audio files without recording them in ASSET_LICENSES. New effects must
+  use the pooled particles / rings in `Effects` and respect `density` and `reduceMotion`. The
+  adaptive resolution lives in `Game.adaptQuality` and `GameRenderer.setRenderScale`.
+  **World meshes release their CPU geometry after upload** (`Game.releaseStaticGeometry`): a mesh
+  under `world.root` whose attributes change at runtime must call `attr.setUsage(THREE.DynamicDrawUsage)`
+  (or be a Points/instanced attribute), and nothing may read world geometry arrays after loading.
+- **Phase 6 review: Dash and auto-follow camera.**
+  - **Dash:** the rule is `Match.tryDash` / `canDash`, numbers in `DASH` (MatchConfig). The
+    player (Shift / touch Dash button) and the bots (`BotIntent.dash`, escape only) go through
+    the same call. A dashing fruit can't be absorbed (`canAbsorb`), and the crown holder can't
+    dash.
+  - **Camera:** `FollowCamera.follow` swings the camera behind the direction of travel.
+    Movement reads `inputForward` / `inputRight`, the input frame that stays locked while a
+    sideways or backward direction is held. Don't read movement from `cam.forward`.
 - **Phase 5: cosmetics are visual only.** Accessories attach to `FruitCharacter.mount`, never
   add colliders and never touch stage stats; skins go through `applySkinLook` (Classic leaves the
   material unpatched). Progress is committed once per finished match (`ProfileStore.commitMatch`);
@@ -143,7 +160,7 @@ Key conventions:
 ## Definition of done (any visual or gameplay task)
 
 - `npm run build` passes with no TypeScript errors.
-- `npm test` passes (physics 11/11, touch 7/7, UI 40/40, gameplay 21/21, match 94/94, progression 68/68), or the checks are updated with the new expectations.
+- `npm test` passes (physics 11/11, touch 7/7, UI 40/40, gameplay 21/21, match 94/94, progression 68/68, QA 47/47), or the checks are updated with the new expectations.
 - Screenshots reviewed at desktop and mobile sizes (`npm run shots`, `npm run shots:ui`); no console
   errors in `screenshots/**/*-console.log`.
 - PROJECT_STATUS.md updated.

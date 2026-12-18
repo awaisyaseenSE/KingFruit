@@ -4,12 +4,14 @@
  * - **SFX:** short UI sounds (button pop, toggle tick, whoosh, back) and gameplay sounds (fruit
  *   pickup, golden fruit, evolution, royal fanfare), all synthesised with the Web Audio API
  *   (no audio files). The Sound Effects volume setting controls them.
- * - **Music:** the bus and its volume control exist, but no music track is implemented yet
- *   (planned for a later phase). The Music volume setting is stored and applied to the bus.
+ * - **Music (Phase 6):** procedural background music and victory/defeat stings
+ *   (`audio/Music.ts`) on the music bus; the Music volume setting controls it.
  *
  * The AudioContext is created on the first user gesture (browser autoplay policy). The one-time
  * unlock listeners remove themselves afterwards.
  */
+
+import { MusicPlayer, type TrackId } from './Music';
 
 export type UiSound = 'tap' | 'play' | 'toggle' | 'open' | 'close' | 'tick';
 export type GameSound =
@@ -19,6 +21,7 @@ export type GameSound =
   | 'absorb'
   | 'absorbed'
   | 'powerup'
+  | 'dash'
   | 'crownSpawn'
   | 'crownCapture'
   | 'crownSteal'
@@ -32,7 +35,8 @@ export type GameSound =
   | 'purchase'
   | 'equip'
   | 'achievement'
-  | 'deny';
+  | 'deny'
+  | 'firework';
 
 export class AudioManager {
   private ctx: AudioContext | null = null;
@@ -43,6 +47,9 @@ export class AudioManager {
   private musicVolume = 0.7;
   private lastTick = 0;
   private lastCoin = 0;
+  private music: MusicPlayer | null = null;
+  /** Requested before audio was unlocked: started as soon as the context exists. */
+  private wantedTrack: TrackId | null = null;
 
   constructor() {
     const unlock = (): void => {
@@ -67,6 +74,35 @@ export class AudioManager {
       this.sfxBus.gain.setTargetAtTime(this.sfxVolume, t, 0.02);
       this.musicBus.gain.setTargetAtTime(this.musicVolume, t, 0.02);
     }
+  }
+
+  /* ---------------- Music ---------------- */
+
+  /** Crossfade to a background track (starts once the browser allows audio). */
+  playMusic(id: TrackId): void {
+    this.wantedTrack = id;
+    this.music?.play(id);
+  }
+
+  stopMusic(): void {
+    this.wantedTrack = null;
+    this.music?.stop();
+  }
+
+  /** Muffle and soften the music (pause menu). */
+  duckMusic(on: boolean): void {
+    this.music?.duck(on);
+  }
+
+  /** Victory or defeat music, then the calm results loop. */
+  musicSting(kind: 'victory' | 'defeat'): void {
+    this.wantedTrack = 'results';
+    this.music?.sting(kind);
+  }
+
+  /** The track playing now (tests / debug). */
+  get musicTrack(): TrackId | null {
+    return this.music?.current ?? null;
   }
 
   /** Pause everything while the tab is hidden or the game is suspended. */
@@ -165,6 +201,12 @@ export class AudioManager {
         [659, 880, 1175].forEach((f, i) => this.blip(t + i * 0.06, f, f * 1.02, 0.16, 0.1, 'sine'));
         break;
       }
+      case 'dash': {
+        // A quick airy swish with a little upward chirp.
+        this.whoosh(t, 0.22, 700, 2800, 0.09);
+        this.blip(t + 0.02, 520, 1040, 0.12, 0.05, 'triangle');
+        break;
+      }
       case 'crownSpawn': {
         // Bell-like announcement.
         for (const [f, d] of [
@@ -206,16 +248,25 @@ export class AudioManager {
         break;
       }
       case 'victory': {
-        [523, 659, 784, 1046, 1318].forEach((f, i) => this.blip(t + i * 0.1, f, f, 0.45, 0.09, 'triangle'));
-        for (const f of [523, 659, 784]) this.blip(t + 0.55, f, f, 1.2, 0.06, 'sine');
+        // Non-melodic cheer (the melody is the music sting): a bright swell and sparkles.
+        this.whoosh(t, 0.9, 500, 4000, 0.08);
+        this.sparkle(t + 0.3);
         this.sparkle(t + 0.6);
-        this.sparkle(t + 0.9);
+        this.sparkle(t + 0.95);
         break;
       }
       case 'defeat': {
-        // Friendly "aww" phrase, then a hopeful lift.
-        [523, 494, 440].forEach((f, i) => this.blip(t + i * 0.18, f, f * 0.99, 0.3, 0.09, 'triangle'));
-        this.blip(t + 0.7, 523, 659, 0.4, 0.08, 'sine');
+        // A single soft "boop"; the defeat music carries the (hopeful) phrase.
+        this.blip(t, 392, 330, 0.3, 0.1, 'triangle');
+        break;
+      }
+      case 'firework': {
+        // Pop, then a short glittering crackle.
+        this.whoosh(t, 0.18, 1800, 300, 0.12);
+        for (let i = 0; i < 6; i++) {
+          const f = 2500 + Math.random() * 2500;
+          this.blip(t + 0.12 + Math.random() * 0.35, f, f, 0.04, 0.012, 'sine');
+        }
         break;
       }
       case 'coin': {
@@ -305,6 +356,8 @@ export class AudioManager {
       this.musicBus.gain.value = this.musicVolume;
       this.musicBus.connect(this.master);
       this.ctx = ctx;
+      this.music = new MusicPlayer(ctx, this.musicBus);
+      if (this.wantedTrack) this.music.play(this.wantedTrack, 2);
     } catch {
       return null;
     }

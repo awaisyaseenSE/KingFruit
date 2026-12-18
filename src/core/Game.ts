@@ -6,7 +6,7 @@ import { CAMERA_DISTANCES, SettingsStore, type GameSettings } from './Settings';
 import { ProfileStore } from '../progression/Profile';
 import { FruitParadise } from '../world/FruitParadise';
 import { SKY_COLORS, createEnvironmentMap, createLighting, type SunRig } from '../world/Sky';
-import { WORLD } from '../world/WorldLayout';
+import { WORLD, pondSDF } from '../world/WorldLayout';
 import { PlayerAvatar } from '../characters/PlayerAvatar';
 import { CharacterController } from '../characters/CharacterController';
 import { FollowCamera } from '../camera/FollowCamera';
@@ -32,7 +32,7 @@ import { BotVisuals, type BotRenderState } from '../gameplay/BotVisuals';
 import { PowerUps } from '../gameplay/PowerUps';
 import { CrownObjective } from '../gameplay/CrownObjective';
 import { BotBrain } from '../gameplay/BotBrain';
-import { ABSORB, CROWN, MATCH, POWERUPS } from '../gameplay/MatchConfig';
+import { ABSORB, CROWN, DASH, MATCH, POWERUPS } from '../gameplay/MatchConfig';
 import { canAbsorb, createParticipant, resetParticipant, type Participant } from '../gameplay/Participant';
 import { MatchHud, type TagData } from '../ui/MatchHud';
 import { ResultsScreen } from '../ui/Results';
@@ -132,6 +132,15 @@ export class Game {
   private previewSpin = 0;
   private previewIdle = 0;
   private achievementSoundIn = -1;
+  // Phase 6: pond ambience timers (cosmetic only).
+  private rippleIn = 2;
+  private splashIn = 9;
+  // Phase 6 adaptive resolution: frame-time windows (real time, not game time).
+  private perfTime = 0;
+  private perfFrames = 0;
+  private perfGood = 0;
+  /** Debug/test only: pretend every frame took this long (ms) to exercise adaptive quality. */
+  debugFrameMs = 0;
   private rec = Game.emptyRecord();
   private readonly recKinds = new Set<string>();
 
@@ -199,7 +208,8 @@ export class Game {
     this.trophies = new TrophiesPanel(uiRoot, this.profile);
     this.trophies.modal.root.addEventListener('transitionend', () => this.syncBadges());
     this.profile.subscribe((p) => {
-      this.menu.coins.set(p.coins);
+      // Coins earned in a match are counted up when the menu comes back (enterMenu).
+      if (this.flow === 'menu' || this.flow === 'wardrobe' || this.flow === 'loading') this.menu.coins.set(p.coins);
       this.syncBadges();
     });
     this.syncBadges();
@@ -208,6 +218,7 @@ export class Game {
       mainMenu: () => void this.returnToMenu(),
     });
     this.matchHud = new MatchHud(this.hud.root, this.hud.topCenter, this.hud.topRight, this.hud.underXp);
+    this.matchHud.bindDashButton(this.input.dashButton);
     this.results.onCoinTick = () => this.audio.playGame('coin');
     // `?bots=N` (debug only) overrides the tier's opponent count; 0 runs a solo session for tests.
     const qBotsRaw = new URLSearchParams(location.search).get('bots');
@@ -262,7 +273,8 @@ export class Game {
     this.collectibles = new Collectibles(this.world.collisions, this.world.plan, MATCH.fruitBase + MATCH.fruitPerParticipant * 13);
     this.scene.add(this.collectibles.object);
     const tier = this.quality.tier;
-    this.effects = new Effects(tier === 'low' ? 160 : tier === 'medium' ? 240 : 320);
+    this.effects = new Effects(tier === 'low' ? 200 : tier === 'medium' ? 300 : 420);
+    this.effects.onFirework = () => this.audio.playGame('firework');
     this.effects.density = tier === 'low' ? 0.55 : tier === 'medium' ? 0.8 : 1;
     this.effects.reduceMotion = this.settings.get().reduceMotion;
     this.scene.add(this.effects.object);
@@ -308,6 +320,12 @@ export class Game {
     this.loading.setProgress(0.94, 'Polishing');
     await new Promise((r) => requestAnimationFrame(r));
     this.tick(1 / 60);
+    // Everything that appears later (crown, power-ups, effect rings) is shown for one compile
+    // pass, so a single scene pass plus the staging pass cover every shader (Phase 6: was three).
+    this.crown.object.visible = true;
+    this.powerups.object.traverse((o) => (o.visible = true));
+    this.effects.object.traverse((o) => (o.visible = true));
+    this.releaseStaticGeometry();
     await this.gfx.renderer.compileAsync(this.scene, this.cam.camera);
     // Pre-compile the fruits that aren't on screen yet so evolving never hitches.
     const staging = new THREE.Group();
@@ -315,13 +333,11 @@ export class Game {
     staging.add(...hidden, ...this.botVisuals.allRigRoots);
     staging.position.copy(this.controller.position);
     staging.updateMatrixWorld(true);
-    this.crown.object.visible = true;
-    this.powerups.object.traverse((o) => (o.visible = true));
     await this.gfx.renderer.compileAsync(staging, this.cam.camera, this.scene);
-    await this.gfx.renderer.compileAsync(this.scene, this.cam.camera);
     staging.remove(...hidden, ...this.botVisuals.allRigRoots);
     this.crown.reset();
     this.powerups.reset(1, 0);
+    this.effects.clear();
     this.gfx.render(this.scene, this.cam.camera);
     this.loading.setProgress(1, 'Ready');
 
@@ -337,7 +353,7 @@ export class Game {
       }
     }
 
-    await new Promise((r) => window.setTimeout(r, 200));
+    await new Promise((r) => window.setTimeout(r, 100));
     this.enterMenu();
     void this.loading.finish();
 
@@ -362,6 +378,9 @@ export class Game {
 
   private enterMenu(): void {
     this.setFlow('menu');
+    this.audio.duckMusic(false);
+    this.audio.playMusic('menu');
+    this.menu.coins.animateTo(this.profile.get().coins);
     this.camBlend = 0;
     this.menuWaveTimer = 0.9;
     this.player.setViewerFocus(true);
@@ -373,6 +392,7 @@ export class Game {
     if (this.flow !== 'menu' || this.busy) return;
     this.trophies.modal.close();
     this.setFlow('starting');
+    this.audio.playMusic('match');
     this.player.setViewerFocus(false);
     this.player.setEager(false);
     this.menu.hide();
@@ -487,6 +507,7 @@ export class Game {
     if (this.flow !== 'playing' && this.flow !== 'countdown') return;
     this.flowBeforePause = this.flow;
     this.setFlow('paused');
+    this.audio.duckMusic(true);
     this.hud.hide();
     this.pauseMenu.modal.open();
   }
@@ -497,6 +518,7 @@ export class Game {
     this.pauseMenu.modal.close();
     this.timer.reset();
     this.setFlow(this.flowBeforePause);
+    this.audio.duckMusic(false);
     this.hud.show(false);
   }
 
@@ -509,6 +531,8 @@ export class Game {
     await this.veil.in();
     this.resetSession('play');
     this.beginMatch();
+    this.audio.duckMusic(false);
+    this.audio.playMusic('match');
     this.renderNow();
     this.freshSession = true;
     this.enterPlaying();
@@ -593,6 +617,7 @@ export class Game {
     this.cam.preferredDistance = CAMERA_DISTANCES[s.cameraDistance];
     if (changed.includes('cameraDistance') || changed.length === 0) this.cam.distance = this.cam.preferredDistance;
     this.cam.lookAheadScale = s.reduceMotion ? 0.35 : 1;
+    this.cam.followScale = s.reduceMotion ? 0.5 : 1;
     this.menuShot.calm = s.reduceMotion;
     if (this.effects) this.effects.reduceMotion = s.reduceMotion;
     this.uiRoot.classList.toggle('reduce-motion', s.reduceMotion);
@@ -615,6 +640,64 @@ export class Game {
   }
   private readonly tmpSize = new THREE.Vector2();
 
+  /**
+   * Adaptive resolution (Phase 6): over 2-second windows, if frames average slower than
+   * ~45 fps the render resolution steps down (to 60% at most); after three smooth windows
+   * (~58 fps or better) it steps back up. Only while the world is animating (not paused,
+   * not loading, not in a hidden tab).
+   */
+  private adaptQuality(frameS: number): void {
+    if (this.flow === 'loading' || this.flow === 'paused' || this.flow === 'transition' || frameS > 0.5) return;
+    this.perfTime += frameS;
+    this.perfFrames++;
+    if (this.perfTime < 2) return;
+    const avgMs = (this.perfTime / this.perfFrames) * 1000;
+    this.perfTime = 0;
+    this.perfFrames = 0;
+    const scale = this.gfx.renderScale;
+    if (avgMs > 22 && scale > 0.6) {
+      this.perfGood = 0;
+      this.gfx.setRenderScale(scale - 0.1);
+      this.resize();
+    } else if (avgMs < 17.5 && scale < 1) {
+      if (++this.perfGood >= 3) {
+        this.perfGood = 0;
+        this.gfx.setRenderScale(scale + 0.1);
+        this.resize();
+      }
+    } else this.perfGood = 0;
+  }
+
+  /**
+   * Phase 6 memory: the garden's static geometry (terrain, paths, merged trees, bushes, rocks,
+   * flowers, grass) never changes after it reaches the GPU, so its JavaScript copy is released
+   * right after upload. Bounds are computed first (frustum culling needs them); attributes that
+   * are ever updated (dynamic usage, instance matrices) are kept.
+   */
+  private releaseStaticGeometry(): void {
+    const release = function (this: THREE.BufferAttribute): void {
+      (this as unknown as { array: unknown }).array = null;
+    };
+    this.world.root.traverse((o) => {
+      const m = o as THREE.Mesh;
+      if (!m.isMesh || !m.geometry) return;
+      const g = m.geometry;
+      if (!g.boundingSphere) g.computeBoundingSphere();
+      if (!g.boundingBox) g.computeBoundingBox();
+      if ((m as THREE.InstancedMesh).isInstancedMesh) {
+        const im = m as THREE.InstancedMesh;
+        if (!im.boundingSphere) im.computeBoundingSphere();
+        if (!im.boundingBox) im.computeBoundingBox();
+      }
+      for (const a of Object.values(g.attributes)) {
+        const attr = a as THREE.BufferAttribute;
+        if (!attr.isBufferAttribute || attr.usage !== THREE.StaticDrawUsage || (attr as THREE.InstancedBufferAttribute).isInstancedBufferAttribute) continue;
+        attr.onUpload(release);
+      }
+      if (g.index && g.index.usage === THREE.StaticDrawUsage) g.index.onUpload(release);
+    });
+  }
+
   private renderNow(): void {
     this.tick(0);
     this.gfx.render(this.scene, this.cam.camera);
@@ -632,7 +715,9 @@ export class Game {
     }
     this.needsRender = false;
     this.timer.update();
-    let dt = Math.min(this.timer.getDelta(), 1 / 20);
+    const rawDt = this.timer.getDelta();
+    this.adaptQuality(this.debugFrameMs > 0 ? this.debugFrameMs / 1000 : rawDt);
+    let dt = Math.min(rawDt, 1 / 20);
     if (this.debugTimeScale > 1) {
       // Simulation mode: several fixed steps per rendered frame.
       for (let i = 0; i < this.debugTimeScale - 1 && (this.flow === 'playing' || this.flow === 'countdown'); i++) this.tick(1 / 60);
@@ -647,7 +732,7 @@ export class Game {
       if (this.fpsTime > 0.5) {
         const info = this.gfx.renderer.info.render;
         this.hud.setFps(
-          `${(this.fpsFrames / this.fpsTime).toFixed(0)} fps · ${info.calls} calls · ${(info.triangles / 1000).toFixed(0)}k tris · ${this.quality.tier} · ${this.flow}`,
+          `${(this.fpsFrames / this.fpsTime).toFixed(0)} fps · ${info.calls} calls · ${(info.triangles / 1000).toFixed(0)}k tris · ${this.quality.tier}${this.gfx.renderScale < 1 ? ` ×${this.gfx.renderScale.toFixed(1)}` : ''} · ${this.flow}`,
         );
         this.fpsFrames = 0;
         this.fpsTime = 0;
@@ -665,9 +750,13 @@ export class Game {
     if (playing) this.cam.applyInput(camIn.yaw, camIn.pitch, camIn.zoom);
 
     const move = this.input.getMove();
-    const f = this.cam.forward;
-    const r = this.cam.right;
+    // Movement is read in the camera's input frame, which holds still while a sideways/backward
+    // direction is held so the auto-follow swing can't turn "back" into a circle.
+    this.cam.updateInputFrame(dt, playing ? move.x : 0, playing ? move.y : 0);
+    const f = this.cam.inputForward;
+    const r = this.cam.inputRight;
     let jump = this.input.consumeJump();
+    let dash = this.input.consumeDash();
 
     if (this.flow === 'starting') {
       this.startT += dt;
@@ -698,12 +787,20 @@ export class Game {
       ix = a.x;
       iz = a.z;
       jump ||= a.jump;
+      dash ||= a.dash;
     }
     if (!this.playerP.alive || this.flow === 'countdown' || this.flow === 'results') {
       ix = iz = 0;
       jump = false;
     }
+    // Dash: the same Match rule as the bots (cooldown, no dash while carrying the crown).
+    if (playing && dash && this.match?.tryDash(this.playerP, ix, iz)) {
+      this.controller.speedScale = evo.speed * this.match.speedFactor(this.playerP);
+    }
     this.controller.update(dt, { x: ix, z: iz, jump });
+    // Auto-follow: the camera eases round behind the direction the fruit is running, so the way
+    // ahead stays in view even when running back toward the camera.
+    if (playing && this.playerP.alive) this.cam.follow(dt, this.controller.velocity, 6);
     if (playing && this.input.hasMoved) this.hud.hideHints();
 
     if (this.flow === 'wardrobe') {
@@ -719,7 +816,13 @@ export class Game {
       this.achievementSoundIn -= dt;
       if (this.achievementSoundIn < 0) this.audio.playGame('achievement');
     }
-    if (this.flow === 'results') this.results.update(dt);
+    if (this.flow === 'results') {
+      this.results.update(dt);
+      // Keep the fireworks behind the winner as the results camera orbits.
+      const w = this.match.result ? this.match.participants[this.match.result.winner].controller.position : null;
+      if (w) this.effects.fireworksAway.set(w.x - this.cam.camera.position.x, 0, w.z - this.cam.camera.position.z).normalize();
+    }
+    if (this.flow === 'menu') this.menu.coins.update(dt);
     if (this.flow === 'menu') {
       this.menuWaveTimer -= dt;
       if (this.menuWaveTimer <= 0) {
@@ -741,9 +844,11 @@ export class Game {
 
     this.world.update(dt, time, pos);
     if (this.flow === 'results' && this.match.result) {
-      // Results: slowly orbit the winner.
+      // Results: slowly orbit the winner, with a flatter, more cinematic angle (sky in frame
+      // for the fireworks).
       const w = this.match.participants[this.match.result.winner];
       this.cam.yaw += dt * 0.22;
+      this.cam.pitch = damp(this.cam.pitch, 0.18, 1.2, dt);
       this.cam.update(dt, w.controller.position, this.tmpZero);
     } else this.cam.update(dt, pos, this.controller.velocity);
     this.applyCameraBlend(time, dt);
@@ -798,13 +903,43 @@ export class Game {
     // Crown: follow its holder.
     const holder = this.crown.state === 'held' ? this.match.participants[this.crown.holder] : null;
     this.crown.update(dt, time, holder ? holder.controller.position : null, holder ? 1.45 * STAGES[holder.progression.stage].scale : 0);
+    if (this.crown.state !== 'inactive' && this.match.crownLandsIn <= 0) this.effects.crownSparkles(this.crown.position, holder ? 0.55 : 0.7, dt);
+    this.pondAmbience(dt);
 
     // Bots, shields and power-up trails.
     this.updateBots(dt, time);
     this.effects.update(dt);
     this.hud.update(dt);
-    this.matchHud.update(dt);
+    // Touch layouts: match tips wait until the control hints have gone (they share the space).
+    this.matchHud.update(dt, this.input.dashButton !== null && this.hud.hintsShowing);
     if (this.match.state !== 'idle') this.updateMatchHud(dt);
+  }
+
+  /** Occasional ripples and a fish-jump splash on the pond when the camera is near it. */
+  private pondAmbience(dt: number): void {
+    const cam = this.cam.camera.position;
+    if (Math.hypot(cam.x + 25.5, cam.z + 14) > 46) return;
+    this.rippleIn -= dt;
+    this.splashIn -= dt;
+    if (this.rippleIn > 0 && this.splashIn > 0) return;
+    // A random point well inside the water, away from the bridge deck.
+    let x = 0;
+    let z = 0;
+    for (let i = 0; i < 12; i++) {
+      x = -25.5 + (Math.random() - 0.5) * 18;
+      z = -14 + (Math.random() - 0.5) * 34;
+      if (pondSDF(x, z) < -1.2 && Math.abs(z + 14) > 2.4) break;
+      x = NaN;
+    }
+    if (Number.isNaN(x)) return;
+    const p = this.tmpVec.set(x, WORLD.waterLevel + 0.03, z);
+    if (this.rippleIn <= 0) {
+      this.effects.ripple(p, 0.9 + Math.random() * 0.8);
+      this.rippleIn = 1.4 + Math.random() * 2;
+    } else {
+      this.effects.splash(p);
+      this.splashIn = 8 + Math.random() * 7;
+    }
   }
 
   private updateBots(dt: number, time: number): void {
@@ -832,6 +967,7 @@ export class Game {
       if (!near) continue;
       if (p.power.speed > 0) this.effects.powerTrail(p.id, p.controller.position, h, 'speed', p.controller.anim.speedNorm > 0.3, dt);
       if (p.power.double > 0) this.effects.powerTrail(p.id + 100, p.controller.position, h, 'double', true, dt);
+      if (p.power.magnet > 0) this.effects.magnetField(p.id, p.controller.position, 2.6 + st.scale, dt);
     }
     if (this.match.state === 'idle') this.effects.clearShields();
   }
@@ -925,8 +1061,18 @@ export class Game {
       }
       case 'powerupEnd':
         break;
+      case 'dash': {
+        const p = ps[ev.who];
+        if (p.isPlayer || ev.pos.distanceTo(camPos) < 30) {
+          const color = p.isPlayer ? STAGES[p.progression.stage].color : p.color;
+          this.effects.dash(ev.pos, ev.dirX, ev.dirZ, p.controller.radius, color);
+        }
+        if (p.isPlayer) this.audio.playGame('dash');
+        break;
+      }
       case 'crownSpawn':
         this.audio.playGame('crownSpawn');
+        this.audio.playMusic('crown');
         this.matchHud.showToast(`The <b>Golden Crown</b> is descending on the Royal Platform! It lands in ${CROWN.arrivalTime} seconds.`, 'gold', 3.6);
         this.matchHud.tipOnce('crown', 'Only King Watermelons can claim the Golden Crown. Hold it for 20 seconds to win!');
         break;
@@ -965,8 +1111,11 @@ export class Game {
     // The ranking decides (a crown victory already puts the defender first).
     const won = r.standings[0].id === this.playerP.id;
     this.audio.playGame(won ? 'victory' : 'defeat');
+    this.audio.musicSting(won ? 'victory' : 'defeat');
     const w = this.match.participants[r.winner];
     this.effects.confetti(w.controller.position, 1.2 * STAGES[w.progression.stage].scale);
+    // The player's victory gets a fireworks show around the winner.
+    if (won) this.effects.fireworks(w.controller.position, STAGES[w.progression.stage].scale, this.settings.get().reduceMotion ? 4 : 8);
     this.cam.reset(this.cam.yaw);
     this.matchHud.setMeter(null, 0);
     // Phase 5: commit this match to the profile exactly once (coins, stats, bests, achievements).
@@ -1008,6 +1157,7 @@ export class Game {
       }
     }
     this.matchHud.setPowers(me.power);
+    this.matchHud.setDash(1 - me.dashCooldown / DASH.cooldown, me.dash > 0, this.crown.state === 'held' && this.crown.holder === me.id);
 
     // Crown objective.
     const c = this.crown;
@@ -1087,7 +1237,10 @@ export class Game {
 
     // Player meters and contextual tips.
     const thief = c.state === 'held' && c.holder === me.id ? ps.reduce<Participant | null>((best, p) => (p.stealProgress > (best?.stealProgress ?? 0) ? p : best), null) : null;
-    if (me.absorbBy >= 0 && me.absorbProgress > 0) this.matchHud.setMeter('danger', me.absorbProgress, `Escape! ${m.participants[me.absorbBy].name} is absorbing you`);
+    if (me.absorbBy >= 0 && me.absorbProgress > 0) {
+      const dashHint = this.match.canDash(me) ? ` · ${this.input.dashButton ? 'Tap Dash' : 'Shift to dash'}!` : '';
+      this.matchHud.setMeter('danger', me.absorbProgress, `Escape! ${m.participants[me.absorbBy].name} is absorbing you${dashHint}`);
+    }
     else if (thief) this.matchHud.setMeter('danger', thief.stealProgress, `Hold on! ${thief.name} is stealing your crown`);
     else if (c.state === 'held' && me.stealProgress > 0) this.matchHud.setMeter('steal', me.stealProgress, 'Stealing the crown…');
     else {
@@ -1100,7 +1253,7 @@ export class Game {
         if (p.isPlayer || !p.alive) continue;
         const d = p.controller.position.distanceTo(me.controller.position);
         if (d > 11) continue;
-        if (canAbsorb(p, me, now, ABSORB.minStageGap)) this.matchHud.tipOnce('danger', 'Red names are bigger than you and can absorb you. Run, or grab a Golden Shield!');
+        if (canAbsorb(p, me, now, ABSORB.minStageGap)) this.matchHud.tipOnce('danger', `Red names are bigger than you and can absorb you. Run, ${this.input.dashButton ? 'tap Dash' : 'press Shift to dash'} (nobody can absorb you mid-dash), or grab a Golden Shield!`);
         else if (canAbsorb(me, p, now, ABSORB.minStageGap)) this.matchHud.tipOnce('prey', 'Green names are smaller: stay pressed against them to absorb them for bonus XP.');
       }
       if (me.progression.stage === MAX_STAGE && c.state === 'idle') this.matchHud.tipOnce('claim', 'You are a King! Walk onto the Royal Platform to claim the Golden Crown.');
@@ -1159,6 +1312,7 @@ export class Game {
     const st = STAGES[to];
     const pos = this.controller.position;
     this.effects.burst(pos, 0.7 * st.scale, st.color);
+    this.effects.pillar(pos, 0.9 * st.scale, 3 * st.scale, st.color);
     if (king) {
       this.effects.confetti(pos, 0.9 * st.scale);
       this.audio.playGame('royal');

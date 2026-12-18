@@ -1499,3 +1499,156 @@
 .reduce-motion .wardrobe__buy.is-confirm::after {
   animation: none;
 }
+
+/* =================== Phase 6: premium polish =================== */
+
+/* Shine sweep across candy buttons on hover / keyboard focus. */
+.kf-btn__face::after {
+  content: '';
+  position: absolute;
+  top: -20%;
+  bottom: -20%;
+  left: -60%;
+  width: 45%;
+  background: linear-gradient(100deg, transparent, rgba(255, 255, 255, 0.55), transparent);
+  transform: translateX(0) skewX(-18deg);
+  opacity: 0;
+  pointer-events: none;
+}
+
+@media (hover: hover) {
+  .kf-btn:hover .kf-btn__face::after {
+    animation: kf-btn-shine 700ms ease-out;
+  }
+}
+
+.kf-btn:focus-visible .kf-btn__face::after {
+  animation: kf-btn-shine 700ms ease-out;
+}
+
+@keyframes kf-btn-shine {
+  0% {
+    opacity: 1;
+    transform: translateX(0) skewX(-18deg);
+  }
+  100% {
+    opacity: 1;
+    transform: translateX(420%) skewX(-18deg);
+  }
+}
+
+/* Cards and list rows arrive in a quick stagger when a tab opens (not on every selection). */
+.wardrobe__grid.is-entering .wcard,
+.tcard {
+  animation: kf-card-in 340ms var(--spring) backwards;
+  animation-delay: calc(var(--i, 0) * 28ms);
+}
+
+@keyframes kf-card-in {
+  from {
+    opacity: 0;
+    transform: translateY(10px) scale(0.92);
+  }
+}
+
+/* Fruit name over the wardrobe's stage picker. */
+.wardrobe__fruit-name {
+  position: absolute;
+  left: 50%;
+  bottom: calc(var(--edge-b) + 76px);
+  padding: 3px 14px 4px;
+  border-radius: 999px;
+  background: linear-gradient(180deg, #24664a, var(--forest) 55%, #10392a);
+  box-shadow:
+    0 0 0 2.5px var(--forest-ink),
+    0 4px 0 rgba(8, 30, 20, 0.3);
+  color: var(--cream);
+  font-size: 15px;
+  font-weight: 700;
+  white-space: nowrap;
+  transform: translateX(-50%);
+  pointer-events: none;
+}
+
+.wardrobe__fruit-name small {
+  margin-left: 6px;
+  color: var(--lime-hi);
+  font-size: 12px;
+}
+
+.wardrobe__fruit-name.is-change {
+  animation: kf-pop-in 360ms var(--spring);
+}
+
+.wardrobe__hint {
+  bottom: calc(var(--edge-b) + 112px);
+}
+
+@media (max-aspect-ratio: 21/20) {
+  .wardrobe__fruit-name {
+    bottom: 58px;
+    font-size: 13px;
+  }
+}
+
+@media (min-aspect-ratio: 21/20) and (max-height: 520px) {
+  .wardrobe__fruit-name {
+    bottom: calc(var(--edge-b) + 50px);
+    font-size: 13px;
+  }
+
+  .wardrobe__hint {
+    bottom: calc(var(--edge-b) + 82px);
+  }
+}
+
+/* Coin counter: bounces and glows while coins are added. */
+.kf-coins.is-gain {
+  animation: kf-coin-gain 420ms var(--spring);
+}
+
+.kf-coins.is-gain .kf-coins__value {
+  color: #fff2a8;
+}
+
+@keyframes kf-coin-gain {
+  40% {
+    transform: scale(1.12);
+  }
+}
+
+.reduce-motion .wcard,
+.reduce-motion .tcard,
+.reduce-motion .kf-btn__face::after {
+  animation: none !important;
+}
+
+/* Portrait phones: the control hints sit above the joystick / Hop row instead of under the top
+   HUD, where they covered the match timer for the first seconds. */
+@media (max-aspect-ratio: 21/20) {
+  .hints--touch {
+    top: auto;
+    /* Above the Dash button (Phase 6 review), which sits above-left of Hop. */
+    bottom: calc(var(--edge-b) + 222px);
+  }
+
+  /* Short portrait screens: keep match tips clear of the joystick and Hop. */
+  .match-tip {
+    top: min(calc(var(--edge-t) + 330px), 38vh);
+  }
+}
+
+/* Narrow phones (< 380 px): the Dash button stacks above Hop so it stays clear of the joystick,
+   and the touch hints move up above it. */
+@media (max-width: 379px) {
+  .dash-button {
+    right: max(40px, calc(env(safe-area-inset-right) + 40px));
+    bottom: max(158px, calc(env(safe-area-inset-bottom) + 158px));
+  }
+}
+
+@media (max-width: 379px) and (max-aspect-ratio: 21/20) {
+  .hints--touch {
+    bottom: calc(var(--edge-b) + 256px);
+  }
+}

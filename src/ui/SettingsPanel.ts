@@ -83,7 +83,7 @@ export class SettingsPanel {
     const music = this.slider('musicVolume', 0, 100, 5, (v) => `${v}%`, (v) => store.update({ musicVolume: v }));
     const sfx = this.slider('sfxVolume', 0, 100, 5, (v) => `${v}%`, (v) => store.update({ sfxVolume: v }));
     const audioSection = this.section('Audio', 'speaker', [
-      this.row('Music', music, h('div', 'kf-row__sub', h('span', 'kf-tag', 'Coming soon'), ' No music tracks yet')),
+      this.row('Music', music),
       this.row('Sound effects', sfx, h('div', 'kf-row__sub', 'Menu and button sounds')),
     ]);
 

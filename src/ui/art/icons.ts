@@ -59,6 +59,7 @@ const GLYPHS = {
   magnet: `<path d="M7.5 4.5h5v10a2.5 2.5 0 0 0 5 0v-10h5v10a7.5 7.5 0 0 1-15 0z" fill="currentColor" stroke="currentColor" stroke-width="1.4" stroke-linejoin="round"/><path d="M7.5 4.5h5v4h-5zM17.5 4.5h5v4h-5z" fill="var(--glyph-cut, #fff4d6)" opacity=".85"/>`,
   doubleStar: `<path d="M11.5 4.5l2.4 5 5.4.8-3.9 3.8.9 5.4-4.8-2.6-4.8 2.6.9-5.4-3.9-3.8 5.4-.8z" fill="currentColor" stroke="currentColor" stroke-width="1.4" stroke-linejoin="round"/><path d="M21.5 15.5l1.6 3.3 3.6.5-2.6 2.5.6 3.6-3.2-1.7-3.2 1.7.6-3.6-2.6-2.5 3.6-.5z" fill="currentColor" stroke="currentColor" stroke-width="1.2" stroke-linejoin="round"/>`,
   arrow: `<path d="M15 3l9 12h-5.5v12h-7V15H6z" fill="currentColor" stroke="currentColor" stroke-width="1.4" stroke-linejoin="round"/>`,
+  dash: `<path d="M8.6 7.4l7.6 7.6-7.6 7.6M16.2 7.4l7.6 7.6-7.6 7.6" stroke="currentColor" stroke-width="4" stroke-linecap="round" stroke-linejoin="round" fill="none"/><path d="M2.6 11.4h3.2M1.6 15h4.2M2.6 18.6h3.2" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" opacity=".7"/>`,
 } as const;
 
 export type GlyphName = keyof typeof GLYPHS;

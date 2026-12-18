@@ -167,7 +167,7 @@ export class GameHud {
     this.hints = h('div', touch ? 'hints hints--touch' : 'hints');
     this.hints.innerHTML = touch
       ? `<span class="hint"><b>Left thumb</b> move</span><span class="hint"><b>Hop</b> jump</span><span class="hint"><b>Drag right</b> look</span>`
-      : `<span class="hint"><kbd>W</kbd><kbd>A</kbd><kbd>S</kbd><kbd>D</kbd> move</span><span class="hint"><kbd class="wide">Space</kbd> hop</span><span class="hint"><b>Drag</b> / <kbd>Q</kbd><kbd>E</kbd> look</span><span class="hint"><kbd class="wide">Esc</kbd> pause</span>`;
+      : `<span class="hint"><kbd>W</kbd><kbd>A</kbd><kbd>S</kbd><kbd>D</kbd> move</span><span class="hint"><kbd class="wide">Space</kbd> hop</span><span class="hint"><kbd class="wide">Shift</kbd> dash</span><span class="hint"><b>Drag</b> / <kbd>Q</kbd><kbd>E</kbd> look</span><span class="hint"><kbd class="wide">Esc</kbd> pause</span>`;
 
     this.areaTitle = h('div', 'area-title');
     this.areaTitle.innerHTML = `<div class="area-title__rule"></div><div class="area-title__name">Fruit Paradise</div><div class="area-title__sub">Collect fruit to grow into the King!</div>`;
@@ -305,6 +305,11 @@ export class GameHud {
     window.clearTimeout(this.hintTimer);
     this.hintsHidden = false;
     this.hints.classList.remove('is-hidden');
+  }
+
+  /** Are the control hints on screen (touch layouts hold match tips until they go)? */
+  get hintsShowing(): boolean {
+    return !this.hints.classList.contains('is-hidden');
   }
 
   hideHints(): void {

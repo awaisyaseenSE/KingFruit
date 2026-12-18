@@ -92,6 +92,15 @@ const waitState = (s, timeout = 6000) =>
     () => true,
     () => false,
   );
+// Polls an async condition until it holds or the timeout passes (avoids racing CSS transitions).
+const until = async (fn, timeout = 2500) => {
+  const end = Date.now() + timeout;
+  for (;;) {
+    if (await fn()) return true;
+    if (Date.now() > end) return false;
+    await sleep(80);
+  }
+};
 const stored = () => page.evaluate(() => JSON.parse(localStorage.getItem('kingfruit.settings.v1') ?? 'null'));
 const snapshot = async () => {
   await cdp.send('HeapProfiler.collectGarbage');
@@ -155,8 +164,11 @@ check('cherry faces the camera on the menu', Math.abs(m0.heading) < 0.05, m0);
 
 // Phase 5: Wardrobe and Trophies (were "coming soon" panels in Phase 2)
 await page.click('.menu-feature--wardrobe');
-await sleep(600);
-check('Wardrobe opens the wardrobe screen', (await state()) === 'wardrobe' && (await visible('.wardrobe__panel')) && !(await visible('.menu__play')));
+// The menu's hide transition takes ~0.5-0.6 s, so wait for it instead of sampling at a fixed time.
+check(
+  'Wardrobe opens the wardrobe screen',
+  await until(async () => (await state()) === 'wardrobe' && (await visible('.wardrobe__panel')) && !(await visible('.menu__play'))),
+);
 await page.click('.wardrobe__back');
 await sleep(600);
 check('Back closes the wardrobe and returns to the menu', (await state()) === 'menu' && !(await visible('.wardrobe__panel')) && (await visible('.menu__play')));

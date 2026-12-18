@@ -268,10 +268,24 @@ export class Effects {
   private readonly ring: THREE.Mesh;
   private ringT = -1;
   private readonly c = new THREE.Color();
+  private readonly tmp = new THREE.Vector3();
   private moteAccum = 0;
   /** Multiplier on particle counts (quality × reduce motion). */
   density = 1;
   reduceMotion = false;
+  // Phase 6: pooled pulse rings, fireworks, per-participant field timers.
+  private readonly rings: Array<{ mesh: THREE.Mesh; mat: THREE.MeshBasicMaterial; t: number; life: number; r0: number; r1: number; peak: number }> = [];
+  private readonly rockets: Array<{ x: number; y: number; z: number; vx: number; vy: number; vz: number; fuse: number; color: string }> = [];
+  private fireworksLeft = 0;
+  private fireworksTimer = 0;
+  private readonly fireworksCenter = new THREE.Vector3();
+  private fireworksRadius = 1;
+  /** Horizontal direction from the camera to the celebration (rockets go up behind the winner). */
+  readonly fireworksAway = new THREE.Vector3(0, 0, -1);
+  private readonly fieldTimers = new Map<number, number>();
+  private crownAccum = 0;
+  /** Called when a firework bursts (sound). */
+  onFirework: (() => void) | null = null;
 
   constructor(capacity: number) {
     this.object.name = 'Effects';
@@ -329,6 +343,201 @@ export class Effects {
     );
     this.ring.visible = false;
     this.object.add(this.glowShell, this.ring);
+    // A small pool of extra rings (pickup pops, magnet pulses, evolution waves, water ripples).
+    for (let i = 0; i < 8; i++) {
+      const mat = (this.ring.material as THREE.MeshBasicMaterial).clone();
+      const mesh = new THREE.Mesh(this.ring.geometry, mat);
+      mesh.visible = false;
+      mesh.renderOrder = 3;
+      this.rings.push({ mesh, mat, t: -1, life: 1, r0: 0, r1: 1, peak: 1 });
+      this.object.add(mesh);
+    }
+  }
+
+  /* ---------------- Phase 6 effects ---------------- */
+
+  /** An expanding (or shrinking) flat ring that fades out. */
+  pulseRing(p: THREE.Vector3, r0: number, r1: number, color: string, life: number, peak = 0.8): void {
+    let slot = this.rings.find((r) => r.t < 0);
+    if (!slot) slot = this.rings.reduce((a, b) => (a.t / a.life > b.t / b.life ? a : b));
+    slot.t = 0;
+    slot.life = life;
+    slot.r0 = r0;
+    slot.r1 = r1;
+    slot.peak = peak;
+    slot.mat.color.set(color);
+    slot.mat.opacity = 0;
+    slot.mesh.position.copy(p);
+    slot.mesh.scale.setScalar(r0 * 2);
+    slot.mesh.visible = true;
+  }
+
+  /** Celebration fireworks around `center` for `seconds` (results). */
+  fireworks(center: THREE.Vector3, radius: number, seconds: number): void {
+    this.fireworksCenter.copy(center);
+    this.fireworksRadius = radius;
+    this.fireworksLeft = seconds;
+    this.fireworksTimer = 0.2;
+  }
+
+  stopFireworks(): void {
+    this.fireworksLeft = 0;
+    this.rockets.length = 0;
+  }
+
+  private launchRocket(): void {
+    const c = this.fireworksCenter;
+    const aw = this.fireworksAway;
+    // Behind the winner as seen from the camera, spread sideways, so the bursts frame the hero.
+    const back = this.fireworksRadius * (2.6 + Math.random() * 2.6);
+    const side = (Math.random() - 0.5) * 7 * this.fireworksRadius;
+    const palette = ['#ff6b81', '#ffd23d', '#7be07b', '#5ab4ff', '#c79bff', '#ffa94d', '#fff4d6'];
+    this.rockets.push({
+      x: c.x + aw.x * back - aw.z * side,
+      y: c.y + 0.3,
+      z: c.z + aw.z * back + aw.x * side,
+      vx: (Math.random() - 0.5) * 1.2,
+      vy: 7.4 + Math.random() * 1.6,
+      vz: (Math.random() - 0.5) * 1.2,
+      fuse: 0.7 + Math.random() * 0.35,
+      color: palette[Math.floor(Math.random() * palette.length)],
+    });
+  }
+
+  private burstRocket(x: number, y: number, z: number, color: string): void {
+    const n = this.n(64);
+    const second = Math.random() < 0.5 ? '#fff6d0' : color;
+    for (let i = 0; i < n; i++) {
+      // Even-ish sphere of directions.
+      const u = Math.random() * 2 - 1;
+      const th = Math.random() * Math.PI * 2;
+      const rr = Math.sqrt(1 - u * u);
+      const sp = 6 + Math.random() * 2.4;
+      // Most sparks are alpha-blended so their colour survives a bright sky; a third are
+      // additive glints for sparkle.
+      const glint = i % 3 === 0;
+      this.c.set(glint ? second : color);
+      (glint ? this.additive : this.normal).emit({
+        x,
+        y,
+        z,
+        vx: rr * Math.cos(th) * sp,
+        vy: u * sp + 0.8,
+        vz: rr * Math.sin(th) * sp,
+        color: this.c,
+        size: glint ? 0.55 : 0.46 + Math.random() * 0.2,
+        sizeEnd: 0,
+        life: 1.0 + Math.random() * 0.55,
+        gravity: 2.4,
+        drag: 1.5,
+        frame: glint ? FRAME.star : FRAME.droplet,
+        spin: 3,
+      });
+    }
+    this.c.set('#fff8e0');
+    this.additive.emit({ x, y, z, vx: 0, vy: 0, vz: 0, color: this.c, size: 2.4, sizeEnd: 0.3, life: 0.25, frame: FRAME.glow });
+    this.onFirework?.();
+  }
+
+  /** Gold stars orbiting the Golden Crown (call every frame while it is visible). */
+  crownSparkles(p: THREE.Vector3, radius: number, dt: number): void {
+    this.crownAccum += dt * (this.reduceMotion ? 5 : 12) * this.density;
+    while (this.crownAccum >= 1) {
+      this.crownAccum -= 1;
+      const a = Math.random() * Math.PI * 2;
+      const r = radius * (0.8 + Math.random() * 0.5);
+      this.c.set(Math.random() < 0.65 ? '#ffd76a' : '#fff6d0');
+      this.additive.emit({
+        x: p.x + Math.cos(a) * r,
+        y: p.y + (Math.random() - 0.3) * radius * 0.8,
+        z: p.z + Math.sin(a) * r,
+        vx: -Math.sin(a) * 0.9,
+        vy: 0.5 + Math.random() * 0.4,
+        vz: Math.cos(a) * 0.9,
+        color: this.c,
+        size: 0.12 + Math.random() * 0.08,
+        sizeEnd: 0,
+        life: 0.7 + Math.random() * 0.5,
+        frame: Math.random() < 0.6 ? FRAME.star : FRAME.glow,
+        spin: 2.5,
+      });
+    }
+  }
+
+  /** Evolution: a column of rising light and a ground wave. */
+  pillar(center: THREE.Vector3, radius: number, height: number, color: string): void {
+    const n = this.n(56);
+    for (let i = 0; i < n; i++) {
+      const a = Math.random() * Math.PI * 2;
+      const r = Math.sqrt(Math.random()) * radius * 0.85;
+      this.c.set(i % 3 === 0 ? color : Math.random() < 0.5 ? '#fff6d0' : '#ffd76a');
+      this.additive.emit({
+        x: center.x + Math.cos(a) * r,
+        y: center.y + Math.random() * height * 0.35,
+        z: center.z + Math.sin(a) * r,
+        vx: 0,
+        vy: 3 + Math.random() * 4,
+        vz: 0,
+        color: this.c,
+        size: 0.16 + Math.random() * 0.12,
+        sizeEnd: 0,
+        life: 0.55 + Math.random() * 0.45,
+        drag: 1.2,
+        frame: i % 2 ? FRAME.glow : FRAME.star,
+        spin: 2,
+      });
+    }
+    this.pulseRing(new THREE.Vector3(center.x, center.y + 0.06, center.z), radius * 0.4, radius * 2.6, '#ffd76a', 0.7, 0.9);
+  }
+
+  /** Fruit Magnet: motes drawn inward and a shrinking pulse (call every frame while active). */
+  magnetField(id: number, p: THREE.Vector3, radius: number, dt: number): void {
+    const t = (this.fieldTimers.get(id) ?? 0) + dt;
+    const rate = (this.reduceMotion ? 14 : 36) * this.density;
+    let acc = t * rate;
+    let emitted = 0;
+    while (acc >= 1) {
+      acc -= 1;
+      emitted++;
+      const a = Math.random() * Math.PI * 2;
+      const r = radius * (0.85 + Math.random() * 0.3);
+      const x = p.x + Math.cos(a) * r;
+      const z = p.z + Math.sin(a) * r;
+      // Motes travel ~60% of the way in and fade before reaching the body (no pile-up).
+      this.c.set(Math.random() < 0.75 ? '#ff3b5c' : '#ffd0d8');
+      this.normal.emit({
+        x,
+        y: p.y + 0.3 + Math.random() * 0.9,
+        z,
+        vx: (p.x - x) * 1.7,
+        vy: 0.2,
+        vz: (p.z - z) * 1.7,
+        color: this.c,
+        size: 0.28,
+        sizeEnd: 0,
+        life: 0.36,
+        frame: FRAME.droplet,
+      });
+    }
+    // Store the remainder as time, so the rate is frame-rate independent.
+    this.fieldTimers.set(id, emitted > 0 ? acc / rate : t);
+  }
+
+  /** A slow water ripple (pond ambience). */
+  ripple(p: THREE.Vector3, size: number): void {
+    this.pulseRing(p, size * 0.15, size, '#ffffff', 2.2, 0.6);
+  }
+
+  /** A little splash, as if a fish jumped (pond ambience). */
+  splash(p: THREE.Vector3): void {
+    const n = this.n(14);
+    this.c.set('#dff6ff');
+    for (let i = 0; i < n; i++) {
+      const a = Math.random() * Math.PI * 2;
+      const sp = 0.8 + Math.random() * 1.2;
+      this.normal.emit({ x: p.x, y: p.y + 0.05, z: p.z, vx: Math.cos(a) * sp, vy: 2.4 + Math.random() * 1.6, vz: Math.sin(a) * sp, color: this.c, size: 0.12, sizeEnd: 0.04, life: 0.6, gravity: 9, frame: FRAME.droplet });
+    }
+    this.pulseRing(p, 0.1, 1.2, '#eafcff', 1.2, 0.45);
   }
 
   /** Point-size scale from the camera projection (call on resize or FOV change). */
@@ -365,6 +574,9 @@ export class Effects {
         frame: FRAME.droplet,
       });
     }
+    // A quick flash and a ring on the ground: the pickup "pop".
+    this.additive.emit({ x: p.x, y: p.y + 0.3, z: p.z, vx: 0, vy: 0, vz: 0, color: this.c.set(golden ? '#ffe27a' : '#fff6e6'), size: golden ? 1.3 : 0.9, sizeEnd: 0.1, life: 0.18, frame: FRAME.glow });
+    this.pulseRing(new THREE.Vector3(p.x, p.y + 0.04, p.z), 0.15, golden ? 1.5 : 1.0, golden ? '#ffd76a' : color, 0.35, golden ? 0.9 : 0.6);
     const sparks = this.n(golden ? 22 : 7);
     for (let i = 0; i < sparks; i++) {
       const a = Math.random() * Math.PI * 2;
@@ -674,6 +886,34 @@ export class Effects {
     this.trailAccum.set(id, left);
   }
 
+  /**
+   * Dash: a puff of dust and juice behind the fruit plus a quick ground ring. Uses the pooled
+   * particles and rings only, scaled by density.
+   */
+  dash(p: THREE.Vector3, dirX: number, dirZ: number, radius: number, color: string): void {
+    this.pulseRing(this.tmp.set(p.x, p.y + 0.06, p.z), radius * 0.8, radius * 2.8, '#ffffff', 0.4, 0.75);
+    const n = this.n(20);
+    for (let i = 0; i < n; i++) {
+      const side = (Math.random() - 0.5) * 2;
+      const back = 1.6 + Math.random() * 2.2;
+      this.c.set(i % 3 === 0 ? color : '#fff4d6');
+      this.normal.emit({
+        x: p.x - dirX * radius * 0.6 + dirZ * side * radius * 0.6,
+        y: p.y + 0.12 + Math.random() * radius * 0.5,
+        z: p.z - dirZ * radius * 0.6 - dirX * side * radius * 0.6,
+        vx: -dirX * back + dirZ * side * 1.2,
+        vy: 0.6 + Math.random() * 1.2,
+        vz: -dirZ * back - dirX * side * 1.2,
+        color: this.c,
+        size: 0.3 + Math.random() * 0.22,
+        sizeEnd: 0.05,
+        life: 0.4 + Math.random() * 0.25,
+        drag: 3,
+        frame: i % 3 === 0 ? FRAME.droplet : FRAME.glow,
+      });
+    }
+  }
+
   /** Hide every per-participant bubble (session reset). */
   clearShields(): void {
     for (const m of this.shields.values()) m.visible = false;
@@ -695,6 +935,42 @@ export class Effects {
         this.ring.visible = false;
       }
     }
+    for (const r of this.rings) {
+      if (r.t < 0) continue;
+      r.t += dt;
+      const k = Math.min(1, r.t / r.life);
+      const e = 1 - (1 - k) * (1 - k);
+      r.mesh.scale.setScalar((r.r0 + (r.r1 - r.r0) * e) * 2);
+      r.mat.opacity = r.peak * Math.min(1, k * 8) * Math.pow(1 - k, 1.4);
+      if (k >= 1) {
+        r.t = -1;
+        r.mesh.visible = false;
+      }
+    }
+    // Fireworks: launch on a timer, fly with a sparkling trail, burst at the top.
+    if (this.fireworksLeft > 0) {
+      this.fireworksLeft -= dt;
+      this.fireworksTimer -= dt;
+      if (this.fireworksTimer <= 0) {
+        this.launchRocket();
+        if (!this.reduceMotion && Math.random() < 0.35) this.launchRocket();
+        this.fireworksTimer = (this.reduceMotion ? 1.1 : 0.5) + Math.random() * 0.35;
+      }
+    }
+    for (let i = this.rockets.length - 1; i >= 0; i--) {
+      const r = this.rockets[i];
+      r.vy -= 6 * dt;
+      r.x += r.vx * dt;
+      r.y += r.vy * dt;
+      r.z += r.vz * dt;
+      r.fuse -= dt;
+      this.c.set('#fff2c8');
+      this.additive.emit({ x: r.x, y: r.y, z: r.z, vx: 0, vy: -0.4, vz: 0, color: this.c, size: 0.22, sizeEnd: 0, life: 0.4, frame: FRAME.glow });
+      if (r.fuse <= 0 || r.vy < 1) {
+        this.burstRocket(r.x, r.y, r.z, r.color);
+        this.rockets.splice(i, 1);
+      }
+    }
   }
 
   /** Live particle count (for tests and the debug overlay). */
@@ -709,5 +985,11 @@ export class Effects {
     this.ringT = -1;
     this.ring.visible = false;
     this.moteAccum = 0;
+    for (const r of this.rings) {
+      r.t = -1;
+      r.mesh.visible = false;
+    }
+    this.stopFireworks();
+    this.fieldTimers.clear();
   }
 }

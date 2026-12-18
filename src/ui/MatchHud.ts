@@ -71,6 +71,10 @@ export class MatchHud {
   private readonly meter: HTMLDivElement;
   private readonly meterFill: HTMLDivElement;
   private readonly meterLabel: HTMLSpanElement;
+  /** Dash readiness: a HUD chip (keyboard) and, on touch devices, the Dash button itself. */
+  private readonly dashChip: HTMLDivElement;
+  private dashButton: HTMLElement | null = null;
+  private dashKey = '';
 
   constructor(hudRoot: HTMLElement, topCenter: HTMLElement, topRight: HTMLElement, underXp: HTMLElement) {
     this.root = hudRoot as HTMLDivElement;
@@ -120,6 +124,9 @@ export class MatchHud {
     this.meterFill = h('div', 'meter__fill');
     this.meterLabel = h('span', 'meter__label');
     this.meter = h('div', 'meter', this.meterLabel, h('div', 'meter__track', this.meterFill));
+    this.dashChip = h('div', 'dash-chip', h('span', 'dash-chip__ring'), h('span', 'dash-chip__icon', fromHtml(glyph('dash'))), h('span', 'dash-chip__key', 'Shift'));
+    this.dashChip.setAttribute('aria-label', 'Dash (Shift)');
+    this.root.append(this.dashChip);
     this.meter.hidden = true;
     this.root.prepend(this.danger, this.tagLayer);
     this.root.append(this.arrow, this.countdown, this.toast, this.meter, this.tip);
@@ -127,6 +134,7 @@ export class MatchHud {
 
   /** Clear transient state for a new match. */
   reset(): void {
+    this.dashKey = '';
     this.objective.hidden = true;
     this.objective.className = 'objective';
     this.countdown.className = 'countdown';
@@ -187,6 +195,31 @@ export class MatchHud {
       if (t > 0) el.style.setProperty('--p', `${((t / POWERUPS[k].duration) * 360).toFixed(1)}deg`);
       el.classList.toggle('is-ending', t > 0 && t < 2);
     }
+  }
+
+  /**
+   * Touch devices draw dash readiness on the Dash button (the keyboard chip is hidden); `null`
+   * keeps the chip.
+   */
+  bindDashButton(button: HTMLElement | null): void {
+    this.dashButton = button;
+    this.dashChip.hidden = button !== null;
+  }
+
+  /**
+   * Dash readiness: `ready` 0..1 (1 = can dash), `blocked` while carrying the crown, `active`
+   * during the burst. Written only when something visible changes.
+   */
+  setDash(ready: number, active: boolean, blocked: boolean): void {
+    const deg = Math.round(ready * 90) * 4;
+    const key = `${deg}|${active ? 1 : 0}|${blocked ? 1 : 0}`;
+    if (key === this.dashKey) return;
+    this.dashKey = key;
+    const el = this.dashButton ?? this.dashChip;
+    el.style.setProperty('--p', `${deg}deg`);
+    el.classList.toggle('is-ready', ready >= 1 && !blocked);
+    el.classList.toggle('is-active', active);
+    el.classList.toggle('is-blocked', blocked);
   }
 
   /** Danger (being absorbed) or steal progress meter for the player; null hides it. */
@@ -253,7 +286,11 @@ export class MatchHud {
     this.tipQueue.push(text);
   }
 
-  update(dt: number): void {
+  /**
+   * `holdTips`: don't start the next queued tip yet (touch layouts, while the control hints share
+   * the same part of the screen). A tip already showing finishes normally.
+   */
+  update(dt: number, holdTips = false): void {
     if (this.toastLife > 0) {
       this.toastLife -= dt;
       if (this.toastLife <= 0) this.toast.classList.remove('is-on');
@@ -261,7 +298,7 @@ export class MatchHud {
     if (this.tipLife > 0) {
       this.tipLife -= dt;
       if (this.tipLife <= 0) this.tip.classList.remove('is-on');
-    } else if (this.tipQueue.length) {
+    } else if (this.tipQueue.length && !holdTips) {
       this.tipText.textContent = this.tipQueue.shift()!;
       this.tip.classList.add('is-on');
       this.tipLife = 5;

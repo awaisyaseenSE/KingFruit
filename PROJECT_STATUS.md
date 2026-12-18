@@ -1,241 +1,299 @@
 # Project Status
 
-**Last updated:** 2026-12-17
-**Phase:** 5, Progression & Customization. **Complete; awaiting owner review.**
-Phases 1–3 are approved. Phase 4 (competitive AI and the Golden Crown) was finished and the owner
-moved straight on to Phase 5; its full report is in git history (`f1dec0c`, PROJECT_STATUS.md).
-Nothing from later phases has started: no online features, ads, CrazyGames SDK, real-money
-purchases, paid services or new maps.
+**Last updated:** 2026-12-18
+**Phase:** 6, Premium Game Polish & Optimization. **Complete; awaiting owner review.**
 
-Git: Phase 4 was committed as a checkpoint (`f1dec0c`) before Phase 5 began. The checkpoint
-excludes `images/Phase3-images/` and `images/Phase4-images/`, which remain untracked and untouched.
-Phase 5 is left uncommitted for review (`git status` / `git diff`).
+- Phases 1–3 are approved.
+- Phases 4 and 5 were finished, and the owner moved on with the next brief. Their reports are in
+  git history (`f1dec0c`, `7f9b450`).
+- Nothing has been published or deployed. There are no ads, SDKs, paid assets or new
+  dependencies.
+
+**Owner review feedback (2026-12-18):** "When I move back, the map behind isn't shown." The
+camera only turned when the player orbited it by hand, so running back toward the camera hid the
+way ahead.
+- **Change:** an auto-follow camera now eases round behind the direction of travel, with a
+  locked movement frame so holding back runs straight instead of circling. Details are in
+  GAME_DESIGN §7. The code is in `FollowCamera.updateInputFrame` / `follow`, wired in
+  `Game.tick`.
+- **Measured** (keyboard in Chrome, `bots=0`):
+  - Holding S keeps the travel direction fixed at 180° while the camera swings from 0° to −177°
+    in about 2 s. W afterwards continues the same way.
+  - D runs straight as the camera swings 90°, and W+D curves round.
+  - A 0.6 s tap of S turns the camera about 49°.
+- All earlier suites were rerun on the dev server after the change (results in §2).
+- Not yet felt by a human; please try it.
+
+**Owner review feedback 2 (2026-12-18):** "The other fruit absorb me and my speed is lower; I
+need a way to protect myself." The owner chose a **Dash** from four options (dash, smaller fruit
+faster, hiding in bushes, harder absorbing).
+- **The rule** is the same for everyone (details in GAME_DESIGN §2f, numbers in
+  `MatchConfig.DASH`):
+  - `Shift`, or the touch **Dash** button: a 0.3 s burst at 2.1× top speed, then a 5 s cooldown.
+  - Dashing clears absorb progress, and a dashing fruit can't be absorbed.
+  - The crown holder can't dash.
+  - Bots dash only to escape.
+- **UI:**
+  - On desktop, a cooldown-ring chip sits at the bottom left, and the hints include "Shift dash".
+  - On touch, the Dash button sits above-left of Hop, or above Hop on phones narrower than
+    380 px.
+  - The danger tip and the Escape meter mention the dash.
+  - On touch screens, match tips now wait until the control hints are gone. On 320×568 and in
+    landscape, the tip used to cover the hints.
+- **Effects:** a procedural swish sound, plus a dust puff and a ring from the pooled particles
+  and rings.
+- **Measured (`test:qa`, Chrome):**
+  - Speed 6.2 → 13.0 m/s during the burst, with the cooldown starting at 4.93 s.
+  - A second press during the cooldown is ignored.
+  - Absorb progress 0.33 → 0 on dash, with the player still alive throughout the burst.
+  - The crown holder's dash is refused.
+  - Bots dashed 33 times in one natural 5-minute match (seed 21, Low).
+  - The touch button works.
+- **Not playtested by a human.** How the dash changes balance (how often small fruit now
+  escape) is untested beyond the simulation above.
+
+**Git:** Phase 5 was committed as a checkpoint (`7f9b450`) before Phase 6 began; `images/` was
+excluded and remains untouched. Phase 6 is left uncommitted for review.
 
 ---
 
-## 1. Phase 5 deliverables
+## 1. Phase 6 deliverables
 
-| Requirement | Status | Where / notes |
+### Preparation
+
+| Item | Status | Notes |
 | --- | --- | --- |
-| Customisation screen with a rotatable, animated 3D fruit preview | ✅ | **Wardrobe** (`ui/Wardrobe.ts`): the real player fruit in the live scene (one renderer, one scene), framed by `MenuShot`'s wardrobe mode. Drag to spin with inertia; it turns back to face you when idle. Any of the six stages can be previewed, and the fruit keeps its full animation (idle, blink, cheer) |
-| Coins earned through gameplay | ✅ | Committed once when a finished match's results appear; abandoned matches earn nothing; breakdown on the results screen (`progression/Catalog.ts` `REWARDS`) |
-| Unlockable fruit skins | ✅ | 7 skins + Classic: Sunset Glaze, Ocean Breeze, Mint Frost, Candy Pop, Midnight (stars), Rainbow Swirl (animated), Solid Gold. Implemented as a shader recolour that keeps every painted detail; Classic leaves the material untouched |
-| Golden crowns | ✅ | Little Gold Crown, Golden Laurel, Royal Crown (plus the Solid Gold skin and Golden Wings in the Golden set) |
-| Ninja accessories | ✅ | Ninja Headband (silver leaf plate, fluttering tails), Ninja Sash (bow and tails), Midnight skin |
-| Pirate accessories | ✅ | Captain Hat (tricorn with gold trim, doubloon and plume), Eye Patch, Parrot Pal (animated: looks around, flaps) |
-| Royal cosmetics | ✅ | Royal Crown (violet velvet, amethyst and pearls), Royal Monocle, Royal Cape (animated, ermine collar) |
-| Achievements | ✅ | 18, with rewards; 3 unlock cosmetics (Crown Defender → Solid Gold, Long Live the King → Golden Laurel, Top of the Orchard → Golden Wings) |
-| Personal best scores | ✅ | 7 bests (XP, fruit, absorbed, crown hold, coins, best finish, fastest King); "New best!" marks on results |
-| Match statistics | ✅ | 17 lifetime counters in Trophies → Records; this match's numbers on results |
-| Persistent LocalStorage saves | ✅ | `progression/Profile.ts`: versioned (v2), validated on load, migrates Phase 2's v1 coins, survives corrupted or tampered data, works in memory if storage is unavailable |
-| Polished shop interface | ✅ | Tabs (Skins, Hats, Faces, Outfits, Sets), rarity-tinted cards with price, owned, equipped, trophy and "New" tags, a detail bar, two-tap Buy → Confirm, "Need N more" |
-| Shop "inspired by the attached visual references" | ⚠️ | **No Phase 5 references were attached** (no `images/Phase5-images/`). The shop follows the Phase 2 UI references and design system instead; see `ART_DIRECTION.md` §11 |
-| Everything obtainable through gameplay; no unfair advantages | ✅ | Coins only from matches; 3 items from achievements. Cosmetics never change radius, speed, acceleration, jump, scale or colliders (tested on the Cherry and the King) |
-| No real money or paid services | ✅ | None anywhere |
-| Unlock animations, sound effects, reward celebrations | ✅ | Card stamp and shine, confetti and burst on the 3D fruit, cheer, toast; results count coins up with achievement and item chips popping in. New procedural sounds: coin, purchase, equip, achievement, deny |
-| Preserve gameplay and visual quality | ✅ | All earlier suites pass; Classic look unpatched; performance unchanged without cosmetics (§3) |
-| Tests: saves, cosmetic selection, rewards, responsive UI | ✅ | New `progression-check` (68 checks), §2 |
-| PROJECT_STATUS.md | ✅ | This file. Also GAME_DESIGN §2e, ART_DIRECTION §11, ROADMAP, README, AGENTS, ASSET_LICENSES |
+| Review project, docs, references, git; verify Phase 5; checkpoint | ✅ | Phase 5 verified by its full production test run (all six suites passed) and a fresh build, then committed as `7f9b450`. No Phase 6 reference images exist |
 
-### New files
+### Premium UI/UX
 
-- `src/progression/`: `Catalog.ts` (cosmetics, sets, coin rules, achievements, bests) and
-  `Profile.ts` (save store, rewards, achievements).
-- `src/characters/Accessories.ts`: 11 procedural accessories fitted to any fruit, with
-  per-material merging.
-- `src/ui/`: `Wardrobe.ts`, `Trophies.ts` and `art/CosmeticArt.ts`.
-- `src/styles/progression.css`.
-- `scripts/`: `progression-check.mjs` and `p5-shots.mjs`.
+| Item | Status | Notes |
+| --- | --- | --- |
+| Polish menu, wardrobe, trophies, HUD | ✅ | Shine sweep on buttons (hover and keyboard focus). Shop cards and trophy rows stagger in when a tab opens. The wardrobe picker caption shows the fruit and stage. The menu coin counter counts up and bounces after a match. Phone HUD fixes: hints no longer cover the timer in portrait, and tips stay above the controls on short screens |
+| "Character selection" | ⚠️ | The game has no character selection: every match starts as Cherry and evolves. Rather than change the design, the polish went into the Wardrobe's fruit picker |
+| Smooth transitions, button animations | ✅ | Existing transitions kept (menu ⇄ wardrobe slide, camera flight, veil, modal springs, results entrance). Shine, stagger and count-up added; Reduce Motion turns them off |
+| Every existing button works | ✅ | QA suite clicks every button on every screen (§2) |
 
-### Changes to existing behaviour
+### Visual effects
 
-- **Main menu:** the Wardrobe and Trophies buttons now open real screens (they were "coming
-  soon"). The coin counter shows the real balance, and red badges count unseen unlocks.
-- **Results:** a rewards strip with coins (breakdown), achievements, unlocked items and new bests.
-- **Characters:** `FruitCharacter` gained a cosmetic mount, a skin-look hook (eyelids follow the
-  skin), and switches to hide the top, an eye or the King's cape. The King's fur trim is named
-  `RoyalTrim`. `PlayerAvatar.setLoadout` dresses all six stages. Bots are unchanged.
-- **Camera:** `MenuShot` eases between framings (menu and wardrobe) instead of snapping.
-- **Profile:** the Phase 2 `ProfileStore` (coins only) moved from `core/Settings.ts` to
-  `progression/Profile.ts`.
-- **Win detection:** a time-out victory is now decided by the final ranking for rewards too (it
-  already was for the results screen).
-- **Tests:** `ui-check` and `ui-shots` now cover the real Wardrobe and Trophies screens instead of
-  the "coming soon" panels. A `match-check` assertion was made exact: it read the whole match's XP
-  lost instead of that absorption's.
+| Item | Status | Notes |
+| --- | --- | --- |
+| Fruit collection particles | ✅ | A flash and a coloured ground ring added to the juice and sparkles |
+| Evolution animation | ✅ | A rising light column and a ground wave added |
+| Golden sparkles, crown glow | ✅ | Gold stars orbit the landed or held Golden Crown |
+| Power-up effects | ✅ | Fruit Magnet: red motes drawn inward (shield bubble, speed and Double XP trails already existed) |
+| Environmental animation | ✅ | Pond ripples and an occasional fish-jump splash near the camera |
+| Victory celebration | ✅ | Confetti plus an 8 s fireworks show (4 s with Reduce Motion), in 7 colours with a pop sound. The results camera flattens so the sky is in frame |
+| No heavy effects | ✅ | Everything uses the existing pooled particles (2 draw calls) plus 8 pooled rings, scaled by quality and Reduce Motion. Frame times unchanged (§3) |
+
+### Sound and music
+
+| Item | Status | Notes |
+| --- | --- | --- |
+| Background music | ✅ | Original procedural tracks (`audio/Music.ts`): menu, match, crown phase, results loop |
+| Victory and defeat music | ✅ | Brass-and-bell fanfare; a gentle "try again" phrase; then the results loop |
+| Collection, evolution, click, crown, countdown sounds | ✅ | Already present from Phases 2–5; the victory and defeat sound effects were made non-melodic so they don't clash with the music |
+| Separate music and SFX volumes | ✅ | Settings had both; the Music slider is no longer marked "Coming soon" |
+| Only original or free audio | ✅ | All synthesised at runtime; no audio files |
+
+### Mobile experience
+
+| Item | Status | Notes |
+| --- | --- | --- |
+| Joystick responsiveness | ✅ | The stick follows the thumb past its rim (reverse without lifting), travel scales with the screen (48–72 px), and the dead zone dropped from 12% to 8% |
+| Thumb-friendly controls | ✅ | Existing layout; hints and tips now stay clear of them |
+| No scrolling, zooming or selection | ✅ | iOS `gesturestart`, double-tap, long-press callouts, context menu, ctrl+wheel and page drags are blocked; panels still scroll |
+| Screen sizes | ✅ | Tested at 9 sizes from 320×568 to 1920×1080 (§2) |
+| HUD does not obstruct gameplay | ✅ | Overlap checks on all sizes; portrait hint and tip fixes |
+| Android Chrome / iPhone Safari | ⚠️ partial | Chrome mobile emulation, plus the WebKit engine (Safari's engine) via Playwright with an iPhone viewport. **No real Android or iPhone was used** |
+
+### Performance
+
+| Item | Status | Notes |
+| --- | --- | --- |
+| Optimise models, textures, shadows, particles, draw calls | ✅ | New effects add no draw calls beyond the pools. The world's static geometry releases its CPU copy after upload. Earlier phases already did merging, instancing, LOD and per-tier shadows |
+| 60 fps capable, 30+ fps low-end | ✅ on this Mac / ⚠️ phones | 60 fps here on every tier. **Adaptive resolution** steps down (to 60%) when frames fall below ~45 fps and recovers when smooth. Real low-end devices not tested |
+| Automatic quality adjustment | ✅ | Adaptive resolution, on top of the Auto tier detection |
+| Loading time | ⚠️ unchanged | Removed one of three shader-compile passes and shortened the final delay, but the load to the menu stayed about 2.5 s on this Mac (median of 5: 2.46 s → 2.49 s) |
+| Memory | ✅ | JS heap −21 to −28 MB on every tier (−34% on Medium/High) (§3) |
+| Leaks and console errors | ✅ | All leak checks pass; console clean in every suite and screenshot run |
+
+### Quality assurance
+
+| Item | Status | Notes |
+| --- | --- | --- |
+| All fruit characters | ✅ | QA suite: all six render as the active character and walk |
+| AI, evolution, power-ups, crown, match completion | ✅ | Match suite (94 checks) plus a full natural QA match |
+| Victory, defeat, restart, navigation | ✅ | Every button, results and pause flows |
+| Earlier features still work | ✅ | All earlier suites pass on the production build |
+
+### New and changed files
+
+- New: `src/audio/Music.ts`, `scripts/qa-check.mjs`, `scripts/p6-shots.mjs`.
+- `src/gameplay/Effects.ts`: rings, fireworks, crown sparkles, light column, magnet field,
+  ripples and splash.
+- `src/core/Game.ts`: music flow, effects wiring, pond ambience, adaptive resolution, static
+  geometry release, compile passes.
+- Other changes:
+  - `Renderer.ts`: render scale.
+  - `AudioManager.ts`: music API; non-melodic victory/defeat SFX; firework sound.
+  - `VirtualJoystick.ts`: follow, scaled radius.
+  - `main.ts`: gesture guards.
+  - `Wardrobe.ts`, `Trophies.ts`, `components.ts` (`CoinCounter.animateTo`).
+  - `progression.css`: Phase 6 polish.
+  - `screens.css`: joystick ring scales.
+  - `SettingsPanel.ts`: Music no longer "Coming soon".
+- Tests: `progression-check` now waits for the menu coin count-up.
 
 ---
 
 ## 2. Testing actually performed (2026-12-17)
 
-macOS, Google Chrome (headless, GPU via ANGLE/Metal) through `playwright-core`. Phone and tablet
-sizes are Chrome emulation with touch. **No real phone or tablet was used, no human playtest was
-run, and the new sounds were not listened to.**
+macOS, Google Chrome (headless, GPU via ANGLE/Metal) through `playwright-core`, plus
+**Playwright's WebKit** (the Safari engine) for the compatibility checks. Phone and tablet sizes
+are emulation. **No real phone or tablet was used, no human playtest was run, and the music was
+verified by measuring the audio signal, not by listening.**
 
-| Suite | Dev server | Production build (`vite preview`) |
+| Suite | Production build (`vite preview`) |
+| --- | --- |
+| `npm run build` (tsc + Vite) | ✅ JS 393 kB (124 kB gz) + three.js 769 kB (194 kB gz) + CSS 93 kB (19 kB gz); `dist/` 1.4 MB |
+| `test:physics` | ✅ 11/11 |
+| `test:touch` | ✅ 7/7 |
+| `test:ui` | ✅ 40/40 |
+| `test:gameplay` | ✅ 21/21 |
+| `test:match` | ✅ 94/94 |
+| `test:progression` | ✅ 68/68 |
+| `test:qa` (new) | ✅ 40/40 (47/47 after the review changes, see below) |
+| `shots:p6` | ✅ 18 PNGs reviewed, consoles clean |
+
+**After the owner-review changes (auto-follow camera + Dash), 2026-12-18, dev server:**
+build ✅, physics 11/11, touch 7/7, UI 40/40, gameplay 21/21, match 94/94, progression 68/68,
+QA 47/47 (WebKit included). The seven new QA checks cover:
+- the dash burst and its cooldown
+- a second press during the cooldown being ignored
+- escaping an absorb
+- the crown-holder rule
+- bot dashes in a natural match
+- the touch Dash button
+- no runtime errors
+The layout check now also requires the Dash button and the leaderboard to clear the joystick,
+Hop and each other at all nine sizes.
+
+**`test:qa` (originally 40 checks) covers:**
+- **Buttons:** every button on every screen.
+  - Settings (segmented, toggles, sliders)
+  - Wardrobe (5 tabs, 6 fruit buttons, Buy → Cancel, Buy → Confirm, Take off, Equip, Back)
+  - Trophies (tabs, Done, ✕)
+  - HUD pause, Resume, Settings, Restart, Main Menu
+  - Results Play Again and Main Menu
+- **Characters:** all six fruits render as the active character (one model, its own radius) and
+  walk.
+- **Full match:** a complete autopilot match ends in results with coins.
+- **Audio** (measured RMS on the buses):
+  - The menu and match tracks play, and pause ducks the music (0.095 → 0.036).
+  - Music volume 0 silences music while sound effects still play.
+  - The crown theme kicks in; victory music plays, then the results loop; the menu theme returns.
+- **Adaptive resolution:** 30 fps frames step the resolution down to 0.6× (never lower);
+  smooth frames restore 1.0×.
+- **Mobile:**
+  - Scrolling, selection, pinch, double-tap and the context menu are blocked; the shop grid
+    still scrolls.
+  - The joystick follows past its rim and reverses without lifting.
+- **Layouts:** at 9 sizes (320×568, 360×740, 412×915, 740×360, 915×412, 768×1024, 1024×768,
+  1366×768, 1920×1080), the menu, HUD and wardrobe are on screen with no HUD/control overlap.
+- **WebKit** (iPhone viewport): loads, renders with WebGL2, plays a match, opens the wardrobe,
+  no errors.
+
+**Bugs found and fixed this phase:**
+- Fireworks were invisible from the results camera (too high, behind trees, washed white).
+- Magnet motes piled up as a white blob on the fruit.
+- Stagger animations replayed on every shop tap.
+- Portrait hints covered the match timer, and tips covered the controls on short phones (both
+  from Phase 4).
+- `ui-check` "Wardrobe opens the wardrobe screen" was flaky: it sampled at exactly 600 ms while
+  the menu's hide transition takes ~520–620 ms. The game was fine; the check now waits (up to
+  2.5 s) for the condition instead of a fixed sleep.
+
+**Final re-verification (2026-12-18):** after the last portrait CSS fix, the production build
+was rebuilt and `test:touch` (7/7), `test:ui` (40/40, run twice) and `test:qa` (40/40, WebKit
+included) were rerun on it. Playwright's WebKit had been removed from the machine's cache and
+was reinstalled for this (testing tool only, not a project dependency).
+
+---
+
+## 3. Performance (Phase 5 checkpoint `7f9b450` vs Phase 6, production builds)
+
+`perf-check --uncapped` on this Mac (1280×720, vsync off: relative numbers).
+
+| Tier | Scene | Phase 5 | Phase 6 |
+| --- | --- | --- | --- |
+| Low | plaza | 1,013k tris / 297 calls / 2.71 ms | 965k / 252 / 2.61 ms |
+| Low | crowd of 5 Kings | 1,112k / 256 / 2.62 ms | 1,109k / 253 / 2.62 ms |
+| Medium | plaza | 1,311k / 329 / 5.04 ms | 1,227k / 270 / 4.75 ms |
+| Medium | crowd of 5 Kings | 1,631k / 405 / 5.11 ms | 1,588k / 357 / 5.14 ms |
+| High | plaza | 1,827k / 305 / 6.88 ms | 1,834k / 296 / 6.63 ms |
+| High | crowd of 5 Kings | 2,256k / 519 / 7.60 ms | 2,249k / 512 / 7.46 ms |
+| Phone emulation (Medium) | plaza | 1,206k / 243 / 4.84 ms | 1,209k / 247 / 4.48 ms |
+
+Bots move, so gameplay scenes vary by about ±50 calls between runs. The new effects only draw
+while they play.
+
+| Memory (JS heap after load) | Phase 5 | Phase 6 |
 | --- | --- | --- |
-| `npm run build` (tsc + Vite) | ✅ | JS 374 kB (119 kB gz) + three.js 769 kB (194 kB gz) + CSS 91 kB (19 kB gz); `dist/` 1.4 MB |
-| `test:physics` | ✅ 11/11 | ✅ 11/11 |
-| `test:touch` | ✅ 7/7 | ✅ 7/7 |
-| `test:ui` | ✅ 40/40 | ✅ 40/40 |
-| `test:gameplay` | ✅ 21/21 | ✅ 21/21 |
-| `test:match` | 93/94 → test fixed (see §1) | ✅ 94/94 |
-| `test:progression` (new) | ✅ 68/68 | ✅ 68/68 |
-| `shots:p5` | ✅ reviewed, console clean on desktop, phones and catalogue | — |
+| Low | 59.3 MB | **38.3 MB** |
+| Medium | 68.4 MB | **46.3 MB** |
+| High | 81.4 MB | **53.4 MB** |
+| Phone emulation | 68.2 MB | **47.4 MB** |
 
-The production run used the final code. Two small changes came after the last dev-server
-runs: the Ninja Sash now replaces the King's cape, and reward chips are compact on short
-screens.
-
-**`test:progression` (68 checks) covers:**
-
-**Saves**
-- A fresh profile has 0 coins, only Classic and no badges; Classic leaves the material unpatched.
-- Corrupted JSON loads defaults.
-- Tampered data is cleaned: negative coins, unknown or duplicate items, equipped-but-unowned
-  items, bogus achievements, NaN and fractional stats, invalid bests.
-- The saved loadout is worn on load, and v1 coins migrate.
-- Coins, owned and equipped items survive a reload, and the fruit wears them.
-- With storage unavailable there is no crash, purchases work for the session, and the failed
-  save is flagged.
-
-**Coins**
-- Restart and Main Menu from pause earn nothing.
-- A real match (autopilot collection) pays exactly its breakdown, including the finish line and
-  1 coin per 3 fruit.
-- The counter counts up to the true total, results never pay twice, and Play Again records one
-  more match.
-- Progress is saved immediately, and the menu counter matches.
-
-**Bests and achievements**
-- A worse match keeps the bests; a better one sets XP, fruit and fastest King.
-- A crown win unlocks Crown Defender, Crown Grabber, Untouchable, Power Player and Long Live the
-  King, with rewards and cosmetics granted; none pay twice.
-- First Bite unlocks through real collection.
-- The 5th cosmetic unlocks Fashionista (+40 exactly), and wearing a full set unlocks Dressed to
-  Impress (with a toast).
-- Badges count unseen unlocks and clear when viewed.
-- Trophies list all 18 achievements with real state, plus 7 bests and 17 stats.
-
-**Shop**
-- Selecting an item tries it on.
-- Unaffordable items show "Need 270 more" and the store refuses them.
-- Trophy items show their achievement and can't be bought.
-- Buy needs a confirmation tap; confirming spends exactly the price, grants and equips the item,
-  and plays the card celebration. The same item can't be bought twice.
-- Take off and Equip work; the skin slot can't be emptied.
-- The King preview works, and dragging spins the fruit.
-- Leaving reverts try-ons and the preview stage.
-
-**Fairness:** collision radius, speed, acceleration, jump and scale are identical with the
-heaviest loadout, on the Cherry and the King, and no colliders are added.
-
-**Leaks:** 5 cycles of wardrobe tabs, cards, stages and trophies grow nothing (listeners 106,
-DOM 2,357, objects 468, textures 44, programs 123 before and after).
-
-**Layout** (phone portrait, phone landscape, tablet; emulated): the wardrobe panel, fruit picker,
-back button and coins are on screen with no overlaps; cards are at least 86 px and tabs at least
-36 px; Buy is visible; Trophies fit.
-
-**Visual review (screenshots, not automated):** I viewed every cosmetic on all six fruits from the
-front and back while building them, and fixed what was wrong:
-- The ninja tails went into the body.
-- The headband plate was hidden inside the band.
-- The laurel and little crown were too small, and the wings were edge-on and pale.
-- Solid Gold read as olive, and the eyelids kept the old skin colour.
-- The King's cape hid the sash.
-- The wardrobe camera cut off hats.
-- The confirm pulse made the button untappable for automation.
-
-### Balance: coin economy (calculated, not playtested)
-
-There are 3,250 coins of shop items and 1,050 coins of achievement rewards. With a typical
-match paying 30–50 coins (measured: 21 coins for a short 4-fruit match, 60–120 for wins in the
-screenshot runs), unlocking everything takes roughly 50–60 matches. The first cheap item comes
-after about 3 matches. This needs human playtesting.
+- **Load to menu** (5 runs each, Medium): median 2.46 s (Phase 5) vs 2.49 s (Phase 6), so not
+  reduced.
+- **GPU resources:** geometries, textures and shader programs are unchanged.
+- **Not measured:** real phones.
 
 ---
 
-## 3. Performance (Phase 4 checkpoint `f1dec0c` vs Phase 5, production builds)
+## 4. Screenshots (`screenshots/phase-6/`, all reviewed; consoles clean)
 
-`perf-check --uncapped` on this Mac (1280×720, vsync off, so these are relative numbers; same
-session for both builds). "P5 + cosmetics" wears the heaviest loadout: Rainbow skin, Royal Crown,
-Monocle and Parrot.
-
-| Tier | Scene | Phase 4 | Phase 5 (no cosmetics) | Phase 5 + cosmetics |
-| --- | --- | --- | --- | --- |
-| Low | menu | 923k tris / 234 calls / 2.25 ms | — | 957k / 259 / 2.33 ms |
-| Low | plaza | 969k / 245 / 2.31 ms | — | 1,004k / 281 / 2.46 ms |
-| Medium | menu | 1,063k / 252 / 5.03 ms | 1,063k / 252 / 4.98 ms | 1,098k / 278 / 4.71 ms |
-| Medium | plaza | 1,235k / 282 / 4.92 ms | 1,257k / 278 / 4.74 ms | 1,305k / 299 / 4.66 ms |
-| Medium | crowd of 5 Kings | 1,618k / 432 / 5.77 ms | 1,583k / 359 / 5.21 ms | 1,593k / 326 / 4.97 ms |
-| High | plaza | 1,917k / 342 / 6.71 ms | 1,865k / 332 / 6.61 ms | 1,834k / 318 / 6.55 ms |
-| High | crowd of 5 Kings | 2,244k / 514 / 7.28 ms | 2,261k / 522 / 7.12 ms | 2,277k / 536 / 7.14 ms |
-| Phone emulation (Medium) | plaza | 1,185k / 259 / 4.29 ms | — | 1,225k / 263 / 4.41 ms |
-
-Bot positions vary between runs, so gameplay scenes differ by ±50 draw calls on their own.
-
-- **Cosmetics:** the heaviest loadout adds about 25–35k triangles and 20–26 draw calls (shadows
-  included). The menu, where nothing else moves, shows it cleanly. Frame times stay within noise.
-  Accessories were merged per material: the parrot went from over 20 meshes to 11, a hat or crown
-  to 2–5.
-- **Memory:** heap 68 MB (Phase 4, Medium) → 68 MB without cosmetics → 78 MB with the heavy
-  loadout. Accessories are built for all six stages when worn and cached for the session. Shader
-  programs +3 (the skin recolour).
-- **Load to menu:** 2.2–2.8 s on all builds, unchanged.
-- **Not measured:** real phones. Frame times are this Mac only.
-
----
-
-## 4. Screenshots (`screenshots/phase-5/`, all reviewed; consoles clean)
-
-- **Desktop 1600×900:**
-  - `menu-coins-badges`
-  - `wardrobe-skins`, `wardrobe-skin-tryon-rainbow`, `wardrobe-hats-tryon-royal-crown`
-  - `wardrobe-buy-confirm`, `wardrobe-purchase-celebration`
-  - `wardrobe-new-achievement-item`, `wardrobe-trophy-locked-item`
-  - `wardrobe-set-pirate` (King), `-ninja` (Mango), `-royal` (Orange), `-golden` (Pineapple)
-  - `wardrobe-drag-spin-back-view`
-  - `trophies-achievements`, `trophies-records`
-  - `gameplay-wearing-cosmetics`, `results-rewards`
-- **Phone portrait and landscape:** `*-menu`, `*-wardrobe-skins`, `*-wardrobe-set`,
-  `*-wardrobe-buy`, `*-trophies`, `*-results-rewards`.
-- **`cosmetics-catalogue.png`:** every cosmetic on the Cherry, the Orange and King Watermelon
-  (individual frames are in `catalog/`).
+- **Effects:**
+  - `fx-pickup-pop`, `fx-evolution-light-column`, `fx-magnet-field`, `fx-crown-sparkles`
+  - `fx-pond-ripples-splash`
+  - `victory-fireworks-a`, `victory-fireworks-b` (UI hidden), `victory-results-fireworks`
+- **UI:** `menu-coin-countup`, `settings-music-and-sfx`, `menu-play-hover-shine`,
+  `wardrobe-fruit-caption`.
+- **Phones:** `phone-portrait-*` and `phone-landscape-*`: menu, joystick in use, and adaptive
+  resolution (the overlay shows ×0.8).
 
 ---
 
 ## 5. Known issues and limitations
 
-- **No Phase 5 reference images** were supplied; the shop design follows the Phase 2 references.
-- **No real-device testing, no human playtests, and the sounds were not listened to.** The coin
-  pacing above is calculated.
-- Phase 4 balance notes still apply: the outcome is bimodal (a lone first King wins quickly), and
-  this needs playtesting.
-- Ocean Breeze reads periwinkle rather than deep blue on the warm fruits. The Royal Cape is a
-  bright violet; both are matters of taste to review.
-- Golden Wings are mostly visible from behind and the sides, so from the front only the tips show.
-- Bots don't wear cosmetics (by design: rivals stay readable and cheap to draw).
-- On short phone-landscape screens the results body scrolls when many achievements unlock at
-  once, and the reward chips are compact there.
-- The coin count-up and reward chips use CSS and game-time animation; Reduce Motion stops the badge
-  pulse and the confirm glow, but chips still fade in (briefly).
+- **No real devices:** nothing was tested on a real Android phone or iPhone. Safari compatibility
+  was checked with Playwright's WebKit engine only.
+- **No human playtests**, and the music was verified by signal measurements, not by ear.
+- **Load time** was not reduced (about 2.5 s here). The heaviest stages are building the trees
+  (0.42 s) and shader compilation.
+- **Daytime fireworks** are softer than night fireworks would be. They are in frame for the
+  player's victory; the results panel covers the centre of the screen.
+- **Adaptive resolution** lowers sharpness on slow devices before frame rate suffers; it does
+  not change the quality tier (densities) at runtime.
+- **No character selection**, by design (see §1).
+- Phase 4 balance notes still apply (a lone first King can win quickly), and the coin pacing
+  is calculated, not playtested.
+- Ambient blossom petals can drift right in front of a close camera (seen in a screenshot); this
+  is by design.
 
 ## 6. How to review
 
 ```bash
 npm install
-npm run dev            # http://localhost:5173
-npm test               # physics 11 + touch 7 + UI 40 + gameplay 21 + match 94 + progression 68 (dev server running)
-npm run shots:p5       # regenerate screenshots/phase-5/
-npm run perf -- --quality medium --uncapped --cosmetics
+npm run dev            # dev server (see the URL it prints)
+npm test               # all seven suites (dev server running); about 35 minutes
+npm run test:qa        # just the Phase 6 QA suite
+npm run shots:p6       # regenerate screenshots/phase-6/
 ```
 
-Play a match to the end to earn coins (the results show the breakdown), then open the
-**Wardrobe**:
-- Try items on and drag the fruit to spin it.
-- Preview other stages with the fruit buttons.
-- Buy something (Buy → Confirm) and equip a full set.
-- Open **Trophies** for achievements and records.
-
-To reset your progress, clear the site's LocalStorage (key `kingfruit.profile.v2`).
+- Turn the sound on and listen through a whole match: menu music, match music, the faster theme
+  when the crown appears, then a victory or defeat.
+- Pause to hear the music duck. Try the Music and Sound effects sliders separately.
+- Win a match to see the fireworks.
+- On a phone, try the joystick: slide past the rim and swing back.

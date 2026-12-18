@@ -92,10 +92,11 @@ export class TrophiesPanel {
       return { a, at, prog, frac: at ? 1 : prog / a.target };
     }).sort((x, y) => (x.at && y.at ? y.at - x.at : x.at ? -1 : y.at ? 1 : y.frac - x.frac));
     this.list.replaceChildren(
-      ...rows.map(({ a, at, prog }) => {
+      ...rows.map(({ a, at, prog }, i) => {
         const unlock = COSMETICS.find((c) => c.achievement === a.id);
         const isNew = p.unseen.achievements.includes(a.id);
         const el = h('div', `tcard${at ? ' is-done' : ''}${isNew ? ' is-new' : ''}`);
+        el.style.setProperty('--i', String(Math.min(i, 12)));
         el.innerHTML = `<span class="tcard__medal">${medalGlyph(a.icon)}</span>
           <span class="tcard__info">
             <b class="tcard__name">${a.name}${isNew ? '<span class="tcard__new">New</span>' : ''}</b>

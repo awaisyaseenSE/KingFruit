@@ -343,3 +343,53 @@ gold price tags, a green "Equipped" tag, a red "New" badge and a lock or trophy 
   coins up, and achievement chips pop in one after another. No full-screen flashes.
 - **Never invented:** the shop shows real prices and the real balance. Results show the coins this
   match actually paid. Trophies show real progress and unlock dates.
+
+## 12. Phase 6: polish, effects and audio
+
+No new reference images were supplied for Phase 6. Everything below extends the existing
+direction; no characters or environments were redesigned.
+
+### 12.1 Effects
+
+- **One particle system.** Every new effect uses the existing pooled particle system (two draw
+  calls in total) and a small pool of 8 flat pulse rings. Counts scale with the quality tier and
+  are reduced by Reduce Motion.
+- **Fruit pickup:** juice droplets and sparkles, plus a quick soft flash and a ground ring in the
+  fruit's colour (gold for golden fruit).
+- **Evolution:** the anticipation glow and burst, plus a rising column of gold and fruit-coloured
+  light and a ground wave.
+- **Golden Crown:** gold stars orbit the crown once it has landed or is held, in addition to its
+  aura and beam.
+- **Power-ups:** the shield bubble, speed glints and Double XP stars, plus red and silver motes
+  drawn inward for the Fruit Magnet.
+- **Victory:** confetti plus a fireworks show for the player's win, with sparks in 7 colours. Most
+  sparks are alpha-blended so the colours survive a bright daytime sky; additive glints add
+  sparkle. Rockets rise behind the winner as seen from the results camera, which settles into a
+  flatter, more cinematic angle with the sky in frame. The show lasts 8 s (4 s with Reduce Motion).
+- **Environment:** slow ripples and an occasional fish-jump splash on the pond, added to the
+  existing pollen, petals, butterflies, wind and water.
+- **Guardrails:** nothing flashes the whole screen, and bloom stays restrained. All of these run
+  on game time, so they freeze when the game is paused.
+
+### 12.2 UI motion
+
+- **Buttons:** candy buttons get a light shine sweep on hover and on keyboard focus.
+- **Shop and Trophies:** cards stagger in when a tab opens (not on every tap), and Trophies rows
+  stagger in.
+- **Wardrobe:** the fruit picker shows the previewed fruit's name and stage.
+- **Menu:** the coin counter counts up and bounces when you return with new coins.
+- Reduce Motion turns all of these off.
+
+### 12.3 Audio direction
+
+- **Music:** original, procedural, cheerful and light. It is written as note patterns and played
+  with small Web Audio synths (marimba plucks, a bell lead, a soft square lead, a warm pad,
+  bouncy bass, light kit). There are no audio files and nothing is sampled or licensed.
+- **Menu:** gentle, F major, 92 BPM.
+- **Match:** bouncy, C major, 116 BPM. When the Golden Crown appears the same theme continues
+  faster with a driving beat (128 BPM).
+- **Results:** a calm loop. A brass-and-bell fanfare plays for a victory; a soft phrase that
+  lifts at the end plays for a defeat.
+- **Pause** muffles and softens the music.
+- **Sound effects** stay short and friendly. The victory and defeat sounds are non-melodic, so
+  they never clash with the music.

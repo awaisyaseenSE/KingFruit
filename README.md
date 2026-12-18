@@ -4,7 +4,11 @@ An original, premium-looking stylised 3D browser game about adorable fruit chara
 a golden crown. It is built with **Three.js + TypeScript + Vite** and targets desktop and mobile web
 (planned for publication on CrazyGames).
 
-> **Current state: Phase 5, progression and customisation.** Play 5-minute matches against up to
+> **Current state: Phase 6, premium polish and optimisation** (on top of Phase 5's progression).
+> Original procedural music, fireworks and richer effects, a follow-joystick for phones and
+> adaptive resolution.
+>
+> **Phase 5, progression and customisation.** Play 5-minute matches against up to
 > 10 AI fruits (evolve to **King Watermelon**, absorb rivals, claim and defend the **Golden
 > Crown**). Finished matches earn coins. Spend them in the **Wardrobe** on skins, hats, faces and
 > outfits (Golden, Royal, Ninja and Pirate sets), shown on a live 3D fruit you can spin. Unlock
@@ -28,6 +32,7 @@ Requires Node 18+ (developed on Node 26).
 | --- | --- | --- |
 | Move | `W A S D` or arrow keys | Floating joystick (touch anywhere on the left half) |
 | Hop | `Space` | **Hop** button |
+| Dash (escape; 5 s cooldown) | `Shift` | **Dash** button (above-left of Hop) |
 | Orbit camera | Drag with the mouse, or `Q` / `E` | Drag on the right half |
 | Zoom | Mouse wheel | Pinch (right half) |
 | Pause / back | `Esc` or `P`, or the pause button | Pause button (top right) |
@@ -92,7 +97,8 @@ npm run test:ui       # 40 UI checks: every button, pause gating, settings persi
 npm run test:gameplay # 21 Phase 3 checks: collection, XP, evolution, respawn, resets, leaks (solo)
 npm run test:match    # 94 Phase 4 checks: match flow, AI, absorption, power-ups, crown, results, leaks, mobile HUD
 npm run test:progression  # 68 Phase 5 checks: saves, coins, shop, achievements, fairness, phones, leaks
-npm test              # all six suites
+npm run test:qa       # Phase 6 QA: every button, all fruits, a full match, audio, 9 screen sizes, WebKit
+npm test              # all seven suites
 npm run shots:p3      # Phase 3 screenshots -> screenshots/phase-3/
 npm run shots:p4      # Phase 4 screenshots -> screenshots/phase-4/
 npm run shots:p5      # Phase 5 screenshots -> screenshots/phase-5/ (wardrobe, sets, trophies, rewards, catalogue)

@@ -1,6 +1,10 @@
 /**
  * Floating virtual joystick for touch devices. Touching anywhere in the left half of the
  * screen re-centres the joystick under the thumb; the resting position is shown bottom-left.
+ *
+ * Phase 6: the stick follows the thumb when it slides past the rim (no need to lift the thumb to
+ * change direction), the radius scales with the screen, and the dead zone is smaller for a
+ * quicker response.
  */
 export class VirtualJoystick {
   readonly element: HTMLDivElement;
@@ -8,7 +12,7 @@ export class VirtualJoystick {
   private pointerId: number | null = null;
   private originX = 0;
   private originY = 0;
-  private readonly radius = 56;
+  private radius = 56;
   /** Output: x = right, y = forward (screen up). Magnitude 0..1. */
   readonly value = { x: 0, y: 0 };
 
@@ -34,6 +38,9 @@ export class VirtualJoystick {
     e.preventDefault();
     this.pointerId = e.pointerId;
     const rect = this.zone.getBoundingClientRect();
+    // Thumb travel scales with the screen (small phones to tablets).
+    this.radius = Math.round(Math.min(72, Math.max(48, Math.min(window.innerWidth, window.innerHeight) * 0.13)));
+    this.element.style.setProperty('--joy-r', `${this.radius}px`);
     this.originX = e.clientX - rect.left;
     this.originY = e.clientY - rect.top;
     this.element.classList.add('is-active');
@@ -68,15 +75,22 @@ export class VirtualJoystick {
   private update(x: number, y: number): void {
     let dx = x - this.originX;
     let dy = y - this.originY;
-    const len = Math.hypot(dx, dy);
+    let len = Math.hypot(dx, dy);
     if (len > this.radius) {
+      // Follow: drag the base along behind the thumb.
+      const over = len - this.radius;
+      this.originX += (dx / len) * over;
+      this.originY += (dy / len) * over;
+      this.element.style.left = `${this.originX}px`;
+      this.element.style.top = `${this.originY}px`;
       dx = (dx / len) * this.radius;
       dy = (dy / len) * this.radius;
+      len = this.radius;
     }
     this.knob.style.transform = `translate(calc(-50% + ${dx}px), calc(-50% + ${dy}px))`;
     // Small dead zone, then a soft response curve for precise slow walking.
     const mag = Math.min(1, len / this.radius);
-    const shaped = mag < 0.12 ? 0 : (mag - 0.12) / 0.88;
+    const shaped = mag < 0.08 ? 0 : (mag - 0.08) / 0.92;
     const k = len > 0 ? shaped / Math.min(1, len / this.radius) : 0;
     this.value.x = (dx / this.radius) * k;
     this.value.y = (-dy / this.radius) * k;

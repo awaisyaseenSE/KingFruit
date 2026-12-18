@@ -3,7 +3,7 @@ import { BRIDGE, WORLD, isOnBridge, pondSDF } from '../world/WorldLayout';
 import { Rng } from '../utils/random';
 import type { Collectibles, FruitInfo } from './Collectibles';
 import { COLLECTIBLES, MAX_STAGE } from './Evolution';
-import { ABSORB, PERSONALITIES, POWERUP_RULES, type PowerUpKind, type PersonalityTuning } from './MatchConfig';
+import { ABSORB, DASH, PERSONALITIES, POWERUP_RULES, type PowerUpKind, type PersonalityTuning } from './MatchConfig';
 import { activePowerCount, canAbsorb, type Participant } from './Participant';
 
 /**
@@ -19,6 +19,14 @@ import { activePowerCount, canAbsorb, type Participant } from './Participant';
  * world (trees, rocks, bushes, props, water, boundary). Trips across the pond are routed via
  * the bridge or around the pond's ends. Stuck detection bans the current target and escapes.
  */
+
+/** A bot's movement for one frame (world XZ direction, 0..1), plus hop and dash requests. */
+export interface BotIntent {
+  x: number;
+  z: number;
+  jump: boolean;
+  dash: boolean;
+}
 
 export type Goal = 'fruit' | 'powerup' | 'hunt' | 'flee' | 'crown' | 'chase' | 'evade' | 'wander' | 'escape';
 
@@ -100,6 +108,8 @@ export class BotBrain {
   private dirX = 0;
   private dirZ = 0;
   jumpQueued = false;
+  /** Gap (m, beyond both radii) to the closest fruit that could absorb me, from the last think. */
+  private threatGap = Infinity;
   /** Readable status for debugging and tests. */
   lastDecision = '';
 
@@ -121,6 +131,7 @@ export class BotBrain {
     this.targetSlot = -1;
     this.targetId = -1;
     this.dirX = this.dirZ = 0;
+    this.threatGap = Infinity;
     this.stuckCheckIn = 1;
     const p = this.self.controller.position;
     this.lastX = p.x;
@@ -130,10 +141,10 @@ export class BotBrain {
   }
 
   /** Per-frame: think when due, then return a world-space movement intent. */
-  update(dt: number, w: BotWorld): { x: number; z: number; jump: boolean } {
+  update(dt: number, w: BotWorld): BotIntent {
     const me = this.self;
     const pos = me.controller.position;
-    if (!me.alive) return { x: 0, z: 0, jump: false };
+    if (!me.alive) return { x: 0, z: 0, jump: false, dash: false };
 
     this.thinkIn -= dt;
     if (this.thinkIn <= 0) {
@@ -174,7 +185,7 @@ export class BotBrain {
       dz = this.gz - pos.z;
     }
     const dist = Math.hypot(dx, dz);
-    if (dist < 0.25) return { x: 0, z: 0, jump: this.takeJump() };
+    if (dist < 0.25) return { x: 0, z: 0, jump: this.takeJump(), dash: false };
     dx /= dist;
     dz /= dist;
     const [sx, sz] = this.avoid(dx, dz, w.collisions);
@@ -184,7 +195,18 @@ export class BotBrain {
     this.dirZ += (sz - this.dirZ) * k;
     const l = Math.hypot(this.dirX, this.dirZ) || 1;
     const speed = dist < 1 && this.goal !== 'flee' && this.goal !== 'chase' && this.goal !== 'hunt' ? Math.max(0.35, dist) : 1;
-    return { x: (this.dirX / l) * speed, z: (this.dirZ / l) * speed, jump: this.takeJump() };
+    return { x: (this.dirX / l) * speed, z: (this.dirZ / l) * speed, jump: this.takeJump(), dash: this.wantsDash() };
+  }
+
+  /**
+   * Dash only to escape: when something is already absorbing me, or a bigger fruit is right
+   * behind me while I flee. (Match decides whether a dash is allowed: cooldown, crown.)
+   */
+  private wantsDash(): boolean {
+    const me = this.self;
+    if (me.dashCooldown > 0 || me.dash > 0) return false;
+    if (me.absorbBy >= 0 && me.absorbProgress > DASH.botPanicProgress) return true;
+    return this.goal === 'flee' && this.threatGap < DASH.botPanicGap;
   }
 
   private takeJump(): boolean {
@@ -286,6 +308,7 @@ export class BotBrain {
     let fx = 0;
     let fz = 0;
     let threat = false;
+    this.threatGap = Infinity;
     if (!shielded) {
       for (const o of w.participants) {
         if (!canAbsorb(o, me, w.now, ABSORB.minStageGap)) continue;
@@ -293,6 +316,7 @@ export class BotBrain {
         const d = Math.hypot(op.x - pos.x, op.z - pos.z);
         if (d > T.fleeRadius) continue;
         threat = true;
+        this.threatGap = Math.min(this.threatGap, d - o.controller.radius - me.controller.radius);
         const k = 1 / Math.max(0.5, d * d);
         fx += (pos.x - op.x) * k;
         fz += (pos.z - op.z) * k;

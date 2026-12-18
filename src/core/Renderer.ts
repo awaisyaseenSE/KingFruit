@@ -69,6 +69,10 @@ export class GameRenderer {
   private composer: EffectComposer | null = null;
   private bloom: UnrealBloomPass | null = null;
   pixelRatio = 1;
+  /** The tier's pixel ratio before adaptive scaling. */
+  basePixelRatio = 1;
+  /** Phase 6 adaptive resolution: multiplier on the base pixel ratio (0.6 – 1). */
+  renderScale = 1;
 
   constructor(
     canvas: HTMLCanvasElement,
@@ -90,7 +94,8 @@ export class GameRenderer {
     // r18x PCF uses a soft Vogel-disk kernel driven by light.shadow.radius.
     r.shadowMap.type = THREE.PCFShadowMap;
     r.info.autoReset = false;
-    this.pixelRatio = Math.min(window.devicePixelRatio || 1, quality.maxPixelRatio);
+    this.basePixelRatio = Math.min(window.devicePixelRatio || 1, quality.maxPixelRatio);
+    this.pixelRatio = this.basePixelRatio;
     r.setPixelRatio(this.pixelRatio);
   }
 
@@ -111,6 +116,13 @@ export class GameRenderer {
     composer.addPass(new ShaderPass(GradeShader));
     composer.addPass(new OutputPass());
     this.composer = composer;
+  }
+
+  /** Change the render resolution (adaptive quality); call `resize` afterwards. */
+  setRenderScale(scale: number): void {
+    this.renderScale = Math.round(Math.min(1, Math.max(0.6, scale)) * 100) / 100;
+    this.pixelRatio = this.basePixelRatio * this.renderScale;
+    this.renderer.setPixelRatio(this.pixelRatio);
   }
 
   resize(width: number, height: number): void {

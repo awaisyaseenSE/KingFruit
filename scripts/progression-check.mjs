@@ -210,8 +210,9 @@ const page = main.page;
   check('progress is saved to LocalStorage immediately', persisted.coins === p3.coins && persisted.stats.matches === 2);
   await page.click('.results__actions .kf-btn--cream');
   await waitState(page, 'menu', 8000);
-  await sleep(500);
-  check('menu coin counter matches the balance', (await page.textContent('.menu .kf-coins__value')).replace(/,/g, '') === String(p3.coins));
+  // Phase 6: the menu counts newly earned coins up.
+  const counted = await page.waitForFunction((c) => document.querySelector('.menu .kf-coins__value').textContent.replace(/,/g, '') === String(c), p3.coins, { timeout: 5000 }).then(() => true, () => false);
+  check('menu coin counter counts up to the balance', counted);
 }
 
 /* ================================================================== */

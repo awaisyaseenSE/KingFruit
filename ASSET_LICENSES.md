@@ -21,6 +21,10 @@ licence risk for commercial publication (e.g. CrazyGames).
 | @types/three | 0.187.0 | MIT | Type definitions |
 | playwright-core | 1.66.0 | Apache-2.0 | Automated screenshots and gameplay checks (drives the local Chrome) |
 
+
+Phase 6 also used Playwright's bundled **WebKit** browser (downloaded into the developer's
+Playwright cache with `npx playwright-core install webkit`) to test the Safari engine. It is not
+a project dependency and is not shipped.
 ## Original project assets
 
 | Asset | Source | Licence |
@@ -39,6 +43,7 @@ licence risk for commercial publication (e.g. CrazyGames).
 | Phase 5 cosmetics: skins (shader recolour), crowns, laurel, headband, tricorn hat, eye patch, monocle, capes, sash, parrot, wings | Generated in code (`src/characters/Accessories.ts`, `src/materials/ShaderPatches.ts`) | Project-owned |
 | Phase 5 item and achievement illustrations, wardrobe/trophies UI | Hand-written SVG/CSS (`src/ui/art/CosmeticArt.ts`, `src/ui/Wardrobe.ts`, `src/ui/Trophies.ts`, `src/styles/progression.css`) | Project-owned |
 | Phase 5 sounds (coin, purchase, equip, achievement, deny) | Synthesised at runtime with the Web Audio API (`src/audio/AudioManager.ts`) | Project-owned |
+| Phase 6 music (menu, match, crown, results, victory and defeat themes) and firework sound | Original compositions played by procedural Web Audio synths (`src/audio/Music.ts`, `src/audio/AudioManager.ts`); no audio files, no samples | Project-owned |
 | AI opponent names (Juicy Jo, Pip Pop, …) | Original, written for this project (`src/gameplay/MatchConfig.ts`) | Project-owned |
 | Favicon (`public/favicon.svg`) | Hand-written SVG | Project-owned |
 

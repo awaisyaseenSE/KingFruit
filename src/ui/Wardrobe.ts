@@ -58,6 +58,7 @@ export class Wardrobe {
   private readonly detailActions: HTMLDivElement;
   private readonly toast: HTMLDivElement;
   private readonly stageBtns: HTMLButtonElement[] = [];
+  private readonly fruitName: HTMLDivElement;
   private readonly cardPool: HTMLButtonElement[] = [];
   private tab: Tab = 'skin';
   private selected: string | null = null;
@@ -66,6 +67,7 @@ export class Wardrobe {
   private confirmId: string | null = null;
   private confirmLeft = 0;
   private toastLeft = 0;
+  private enterLeft = 0;
   private coinShown = 0;
   private coinTarget = 0;
   private hideTimer = 0;
@@ -112,7 +114,8 @@ export class Wardrobe {
       this.stageBtns.push(b);
       fruits.append(b);
     });
-    stage.append(hint, fruits);
+    this.fruitName = h('div', 'wardrobe__fruit-name');
+    stage.append(hint, this.fruitName, fruits);
     stage.addEventListener('pointerdown', (e) => {
       if ((e.target as Element).closest('button')) return;
       this.dragging = true;
@@ -224,6 +227,10 @@ export class Wardrobe {
         this.renderDetail();
       }
     }
+    if (this.enterLeft > 0) {
+      this.enterLeft -= dt;
+      if (this.enterLeft <= 0) this.grid.classList.remove('is-entering');
+    }
     if (this.toastLeft > 0) {
       this.toastLeft -= dt;
       if (this.toastLeft <= 0) this.toast.classList.remove('is-on');
@@ -235,6 +242,10 @@ export class Wardrobe {
   private setStage(i: number): void {
     this.stage = i;
     this.stageBtns.forEach((b, k) => b.classList.toggle('is-active', k === i));
+    this.fruitName.innerHTML = `${STAGES[i].name}<small>Stage ${i + 1}</small>`;
+    this.fruitName.classList.remove('is-change');
+    void this.fruitName.offsetWidth;
+    this.fruitName.classList.add('is-change');
     this.actions.previewStage(i);
   }
 
@@ -250,6 +261,8 @@ export class Wardrobe {
     } else if (!keepSelection || !this.selected || COSMETIC_BY_ID.get(this.selected)?.slot !== t) {
       this.selected = t === 'skin' ? this.tryOn.skin : this.tryOn[t];
     }
+    this.grid.classList.add('is-entering');
+    this.enterLeft = 0.8;
     this.renderGrid();
     this.renderDetail();
     this.grid.scrollTop = 0;
@@ -279,6 +292,7 @@ export class Wardrobe {
         const b = this.card(i);
         const owned = set.items.filter((id) => p.owned.includes(id)).length;
         const worn = set.items.every((id) => Object.values(p.equipped).includes(id));
+        b.style.setProperty('--i', String(i));
         b.className = `wcard wcard--set${this.selectedSet === set.id ? ' is-selected' : ''}${worn ? ' is-equipped' : ''}`;
         b.style.setProperty('--set', set.color);
         b.dataset.id = `set:${set.id}`;
@@ -296,6 +310,7 @@ export class Wardrobe {
         const equipped = item ? Object.values(p.equipped).includes(item.id) : !p.equipped[this.tab as CosmeticSlot];
         const isNew = item ? p.unseen.items.includes(item.id) : false;
         const sel = (this.selected ?? 'none') === id;
+        b.style.setProperty('--i', String(i));
         b.className = `wcard rarity-${item?.rarity ?? 'common'}${sel ? ' is-selected' : ''}${equipped ? ' is-equipped' : ''}${owned ? ' is-owned' : ' is-locked'}${isNew ? ' is-new' : ''}${this.justUnlocked === id ? ' is-unlocking' : ''}`;
         b.style.removeProperty('--set');
         b.dataset.id = id;
